@@ -3,7 +3,9 @@
 macro_rules! log {
     ($($t:tt)*) => {{
         use std::io::Write;
-        let _ = writeln!(std::io::stderr(), "mixpilot: {}", format_args!($($t)*));
+        // the day and time: a bug report's log covers several runs
+        let t = $crate::config::local_tm();
+        let _ = writeln!(std::io::stderr(), "mixpilot: {:02}-{:02} {:02}:{:02}:{:02} {}", t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec, format_args!($($t)*));
     }};
 }
 
