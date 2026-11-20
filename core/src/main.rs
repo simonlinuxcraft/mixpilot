@@ -143,6 +143,14 @@ impl Levels {
             // non-negative f32 bit patterns order like the values, so fetch_max on bits works
             self.0[i].fetch_max(v.abs().to_bits(), Relaxed);
         }
+/// A running output keeps the device awake for good. After `SLEEP_TICKS` without sound on any
+/// channel the main loop pauses it; a channel that hears sound again sets HEARD and it resumes.
+static HEARD: AtomicBool = AtomicBool::new(false);
+static ASLEEP: AtomicBool = AtomicBool::new(false);
+const SLEEP_TICKS: u32 = 5000 / TICK_MS as u32;
+/// -100 dBFS, below 16 bit dither: apps that play "silence" with dither must not hold the device
+const QUIET: f32 = 1e-5;
+
     }
     fn take(&self) -> [f32; 2 * N + 5] {
         std::array::from_fn(|i| f32::from_bits(self.0[i].swap(0, Relaxed)))
@@ -857,8 +865,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     let n = over.min(ring.len());
                     cut(&mut ring, n, 2);
                 }
-                ring.extend(bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)));
+                ring.extend(samples);
             })
+                let samples = bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b));
+                if samples.clone().any(|v| v.abs() > QUIET) {
+                    HEARD.store(true, Relaxed);
+                } else if ASLEEP.load(Relaxed) {
+                    return;
+                }
             .register().unwrap_or_else(|e| die(e));
         stream.connect(
             spa::utils::Direction::Input,
@@ -1255,7 +1269,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // last text that loaded, and the tick since which the file has been unreadable
     let (good, broken) = (RefCell::new(None::<String>), Cell::new(None::<u64>));
     let ticks = Cell::new(0u64);
-    let out_ticks = Cell::new(0u32);
+    let (out_ticks, quiet, settle) = (Cell::new(0u32), Cell::new(0u32), Cell::new(0u32));
     let (out_seen, out_want) = (Cell::new(u32::MAX), RefCell::new(None::<String>));
     let (mic_seen, mic_want) = (Cell::new(u32::MAX), RefCell::new(None::<String>));
     // ticks until a microphone that moved to another device counts as a new session
@@ -1423,6 +1437,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             lock(&mic_mon).clear();
             mic_on.set(false);
         };
+                // a fresh connection is active
+                ASLEEP.store(false, Relaxed);
+                quiet.set(0);
         if mic_on.get() && mic_pinned.get() && rcfg.borrow().input.is_empty() {
             close_mic();
         }
@@ -1430,6 +1447,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             mic_wait.set(RETRY_TICKS << mic_fails.get().min(5));
             mic_fails.set(mic_fails.get() + 1);
             mic_ok.set(0);
+        // hearing yourself needs the output as well
+        if HEARD.swap(false, Relaxed) || rcfg.borrow().mic.monitor {
+            quiet.set(0);
+        } else {
+            quiet.set(quiet.get() + 1);
+        }
+        let sleep = quiet.get() >= SLEEP_TICKS && !out_retry.get();
+        if sleep != ASLEEP.load(Relaxed) && out.set_active(!sleep).is_ok() {
+            ASLEEP.store(sleep, Relaxed);
+            if !sleep {
+                settle.set(4);
+            }
+        }
+        // the channels start one by one after a wake-up, those partial cycles are no fault
+        if settle.get() > 0 {
+            settle.set(settle.get() - 1);
+            SHORT.iter().for_each(|s| s.store(0, Relaxed));
+        }
+
         };
         if merr.replace(false) {
             close_mic();

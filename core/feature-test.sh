@@ -354,7 +354,18 @@ check "state file removed" "$([ ! -e "$STATE" ] && echo ok || echo exists)"
 # a removed channel cannot be reconnected in place: the core ends with 2 and the app starts a fresh one
 XDG_CONFIG_HOME="$W/cfg" $BIN >"$W/daemon2.log" 2>&1 &
 D=$!
-sleep 2
+# nothing plays: the output pauses so the device can suspend, the next sound wakes it
+sleep 8
+nstate() { pw-dump | python3 -c "import json,sys; print(next((o['info']['state'] for o in json.load(sys.stdin) if o.get('info',{}).get('props',{}).get('node.name')=='$1'),'gone'))"; }
+check "5 s of silence: output paused" "$([ "$(nstate mixpilot_output)" = idle ] && echo ok || nstate mixpilot_output)"
+# WirePlumber suspends it after its own 5 s of idle
+check "5 s of silence: device no longer running" "$([ "$(nstate mp_test_out)" != running ] && echo ok || nstate mp_test_out)"
+pw-cat -p --target mixpilot_media "$W/tone.wav" >/dev/null 2>&1 &
+MEDIA=$!
+sleep 1
+woke=$(rms mp_test_out "-P {stream.capture.sink=true}")
+check "sound wakes the output ($woke)" "$(less 0.01 "$woke")"
+kill $MEDIA; MEDIA=
 pw-cli destroy "$(nid mixpilot_game)" >/dev/null 2>&1
 i=0
 while [ $i -lt 30 ] && kill -0 $D 2>/dev/null; do sleep 0.1; i=$((i + 1)); done
