@@ -79,6 +79,7 @@ Needs PipeWire with WirePlumber, the default on most current distributions
 - Hear yourself, with meters for the raw and the processed signal
 - Microphone test: record five seconds and hear how the others hear you
 - Push-to-mute: one key mutes and unmutes the microphone from anywhere, picked in your desktop's own shortcut dialog (GNOME 48 or newer, KDE Plasma)
+- On other desktops bind a key to `mixpilot --toggle-mute` in the desktop's keyboard settings. `--mute`, `--unmute`, `--toggle-autopilot` and `--quit` work the same way
 
 **Automation**
 

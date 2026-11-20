@@ -995,12 +995,27 @@ fn ipc_socket() -> PathBuf {
 }
 
 /// A second start (menu entry while the tray app runs) only asks the running one to show its window.
-fn hand_over(background: bool) -> bool {
+fn hand_over(msg: &str) -> bool {
     let Ok(mut s) = UnixStream::connect(ipc_socket()) else { return false };
-    if !background {
-        let _ = s.write_all(b"show");
-    }
+    let _ = s.write_all(msg.as_bytes());
     true
+}
+
+/// Switches for a key bound in the desktop's own settings, where the shortcut portal is missing
+/// (X11, Sway, COSMIC, GNOME before 48), and for scripts.
+const COMMANDS: [&str; 5] = ["--toggle-mute", "--mute", "--unmute", "--toggle-autopilot", "--quit"];
+
+fn run_command(cmd: &str) {
+    let done = match cmd {
+        "--toggle-mute" => set_mic_mute(|on| !on),
+        "--mute" => set_mic_mute(|_| true),
+        "--unmute" => set_mic_mute(|_| false),
+        "--toggle-autopilot" => update_config(|c| c["auto"] = Value::Bool(!c["auto"].as_bool().unwrap_or(true))),
+        _ => Ok(()),
+    };
+    if let Err(e) = done {
+        eprintln!("mixpilot: {cmd}: {e}");
+    }
 }
 
 /// Held for the whole run by the one tray app of the session. None: another start holds it.
@@ -1018,10 +1033,18 @@ fn listen(app: AppHandle) {
     std::thread::spawn(move || {
         for mut stream in listener.incoming().flatten() {
             let mut msg = String::new();
+            // a client that never closes must not block every later start
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
             let _ = stream.read_to_string(&mut msg);
-            if msg == "show" {
-                let a = app.clone();
-                let _ = app.run_on_main_thread(move || show_window(&a));
+            let a = app.clone();
+            match msg.as_str() {
+                "show" => {
+                    let _ = app.run_on_main_thread(move || show_window(&a));
+                }
+                "--quit" => {
+                    std::thread::spawn(move || quit_app(a));
+                }
+                cmd => run_command(cmd),
             }
         }
     });
@@ -1182,11 +1205,18 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
 
 fn main() {
     let background = std::env::args().any(|a| a == "--background");
+    if let Some(cmd) = std::env::args().skip(1).find(|a| COMMANDS.contains(&a.as_str())) {
+        // the running app does it under its own lock; without one the settings file is all there is
+        if !hand_over(&cmd) {
+            if cmd == "--quit" { stop_core() } else { run_command(&cmd) }
+        }
+        return;
+    }
     // The socket answers only once the window exists. A start before that (autostart plus a click at
     // login) waits for it instead of becoming a second tray app with its own core watchdog.
     let mut waited = 0;
     let _lock = loop {
-        if hand_over(background) {
+        if hand_over(if background { "" } else { "show" }) {
             return;
         }
         match app_lock(&runtime_dir().join("mixpilot").join("app.lock")) {
