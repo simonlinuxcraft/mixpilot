@@ -262,6 +262,7 @@ function defaults(c) {
   Object.entries({ gain: 100, mute: false, noise: 'normal', agc: true, gate: true, voice: 'natural', monitor: false, deess: 'normal' })
     .forEach(([k, v]) => (c.mic[k] ??= v));
   c.ducking ??= true;
+  c.duck_db ??= 12;
   c.night ??= {};
   c.night.enabled ??= false;
   c.night.from ??= 22;
@@ -973,6 +974,10 @@ function buildAuto() {
     for (const id of ['ducking', 'auto-route', 'night']) $(id).closest('.rule').classList.toggle('inactive', !cfg.auto);
   });
   bindSwitch('ducking', () => cfg.ducking, (v) => (cfg.ducking = v));
+  const duck = $('duck-db');
+  for (const db of [6, 9, 12, 18, 24]) duck.add(new Option(String(db), String(db)));
+  duck.addEventListener('change', change(() => (cfg.duck_db = Number(duck.value))));
+  painters.push(() => (duck.value = String(cfg.duck_db)));
   bindSwitch('auto-route', () => cfg.auto_route, (v) => (cfg.auto_route = v));
   bindSwitch('night', () => cfg.night.enabled, (v) => (cfg.night.enabled = v));
   for (const [id, key] of [['night-from', 'from'], ['night-to', 'to']]) {

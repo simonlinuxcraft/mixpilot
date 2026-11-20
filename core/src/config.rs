@@ -139,6 +139,8 @@ pub struct Config {
     pub mic: Mic,
     /// lower Game, Media and Music while someone talks in Chat
     pub ducking: bool,
+    /// by how many dB, 3..=24
+    pub duck_db: f32,
     pub night: Night,
     /// sort new apps into channels with the built-in rules
     pub auto_route: bool,
@@ -166,6 +168,7 @@ impl Default for Config {
             input: String::new(),
             mic: Mic::default(),
             ducking: true,
+            duck_db: 12.0,
             night: Night::default(),
             auto_route: true,
             // Order matters: first match wins, so chat apps built on Chromium/Electron come before browsers.

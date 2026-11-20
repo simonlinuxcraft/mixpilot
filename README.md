@@ -84,7 +84,7 @@ Needs PipeWire with WirePlumber, the default on most current distributions
 **Automation**
 
 - Autopilot switch in the title bar: on means sorting, ducking and night mode run by themselves
-- Ducking: Game, Media and Music get 12 dB quieter while someone talks in Chat
+- Ducking: Game, Media and Music get 12 dB quieter while someone talks in Chat, or 6 to 24 dB if you prefer
 - Night mode by time of day
 - Starts with the system and stays in the tray (open, Autopilot, mute microphone, quit)
 

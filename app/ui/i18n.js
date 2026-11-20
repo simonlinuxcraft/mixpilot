@@ -187,7 +187,9 @@ const EN = {
   'unbekannt': 'unknown',
   // automation
   'REGELN': 'RULES',
-  'Game, Media und Musik 12 dB leiser, solange im Chat gesprochen wird': 'Game, Media and Music 12 dB quieter while someone talks in Chat',
+  'Game, Media und Musik': 'Game, Media and Music get',
+  'dB leiser, solange im Chat gesprochen wird': 'dB quieter while someone talks in Chat',
+  'Ducking-Stärke': 'Ducking depth',
   'Musik': 'Music',
   'Neue Apps einsortieren': 'Sort new apps',
   'Bekannte Apps automatisch in ihren Kanal': 'Known apps go to their channel automatically',

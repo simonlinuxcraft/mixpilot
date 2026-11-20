@@ -273,8 +273,10 @@ check "ducking: Media steps back while Chat talks ($alone -> $ducked)" "$(near "
 cfg '{"chat":{"volume":10}}'
 sleep 1
 check "ducking: a quiet Chat fader still ducks" "$(near "$(level "s['levels']['media'][0]")" "$(python3 -c "print($alone*0.25)")")"
-cfg '{"chat":{"volume":100}}'
-cfg '{"ducking":false}'
+cfg '{"chat":{"volume":100},"duck_db":6}'
+sleep 1
+check "ducking by 6 dB instead of 12" "$(near "$(level "s['levels']['media'][0]")" "$(python3 -c "print($alone*0.5)")")"
+cfg '{"ducking":false,"duck_db":12}'
 sleep 1
 check "ducking off restores Media" "$(near "$(level "s['levels']['media'][0]")" "$alone")"
 kill $CHAT; CHAT=

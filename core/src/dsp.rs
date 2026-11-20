@@ -567,6 +567,7 @@ impl Envelope {
 /// between words do not pump. Fed with the chat before its fader, so a quiet Chat fader still ducks.
 pub struct Ducker {
     env: Envelope,
+    talking: bool,
     gain: f32,
     down: f32,
     up: f32,
@@ -574,14 +575,16 @@ pub struct Ducker {
 
 impl Ducker {
     pub fn new() -> Self {
-        Self { env: Envelope::new(150.0), gain: 1.0, down: coef(30.0), up: coef(250.0) }
+        Self { env: Envelope::new(150.0), talking: false, gain: 1.0, down: coef(30.0), up: coef(250.0) }
     }
 
     #[inline]
-    pub fn run(&mut self, chat: f32, on: bool) -> f32 {
+    pub fn run(&mut self, chat: f32, depth: f32) -> f32 {
         // the envelope runs while ducking is off too, or switching it on would act on old speech
         let talk = self.env.run(chat);
-        let want = if on && talk > 0.01 { 0.25 } else { 1.0 };
+        // starts at -40 dBFS and lets go 3 dB lower, so a level right at the edge does not flutter
+        self.talking = talk > if self.talking { 0.007 } else { 0.01 };
+        let want = if self.talking { depth } else { 1.0 };
         self.gain += (want - self.gain) * if want < self.gain { self.down } else { self.up };
         self.gain
     }
@@ -1064,19 +1067,19 @@ mod tests {
         let talk = |i: usize| 0.2 * (TAU * 200.0 * i as f32 / RATE).sin();
         let ms = |n: usize| n * 48;
         // 100 ms into a call-out the game is already at least 10 dB down
-        let g = (0..ms(100)).map(|i| d.run(talk(i), true)).last().unwrap();
+        let g = (0..ms(100)).map(|i| d.run(talk(i), 0.25)).last().unwrap();
         assert!(g < db_to_gain(-10.0), "{g}");
         // a 200 ms pause between words keeps it down
-        let g = (0..ms(200)).map(|_| d.run(0.0, true)).last().unwrap();
+        let g = (0..ms(200)).map(|_| d.run(0.0, 0.25)).last().unwrap();
         assert!(g < db_to_gain(-10.0), "{g}");
         // a second after the last word it is back
-        let g = (0..ms(1000)).map(|_| d.run(0.0, true)).last().unwrap();
+        let g = (0..ms(1000)).map(|_| d.run(0.0, 0.25)).last().unwrap();
         assert!(g > db_to_gain(-0.5), "{g}");
         // switched off it never ducks; switched on after a second of silence it does not act on the old speech
         let mut d = Ducker::new();
-        assert!((0..ms(500)).all(|i| d.run(talk(i), false) == 1.0));
-        (0..ms(1000)).for_each(|_| _ = d.run(0.0, false));
-        let g = (0..ms(100)).map(|_| d.run(0.0, true)).fold(1f32, f32::min);
+        assert!((0..ms(500)).all(|i| d.run(talk(i), 1.0) == 1.0));
+        (0..ms(1000)).for_each(|_| _ = d.run(0.0, 1.0));
+        let g = (0..ms(100)).map(|_| d.run(0.0, 0.25)).fold(1f32, f32::min);
         assert!(g > db_to_gain(-1.0), "{g}");
     }
 

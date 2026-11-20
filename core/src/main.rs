@@ -66,7 +66,8 @@ struct Params {
     limiter: AtomicBool,
     clarity: AtomicBool,
     auto_volume: AtomicU32,
-    ducking: AtomicBool,
+    /// gain of the ducked channels while someone talks in Chat, 1.0 = ducking off
+    duck: AtomicU32,
     mic_gain: AtomicU32,
     mic_noise: AtomicU32,
     mic_agc: AtomicBool,
@@ -114,7 +115,8 @@ impl Params {
         self.clarity.store(cfg.clarity, Relaxed);
         let av = if night { 2 } else { index_of(&["off", "soft", "night"], &cfg.auto_volume) };
         self.auto_volume.store(av, Relaxed);
-        self.ducking.store(cfg.ducking && cfg.auto, Relaxed);
+        let duck_db = if cfg.ducking && cfg.auto { sanitize(cfg.duck_db).clamp(3.0, 24.0) } else { 0.0 };
+        put(&self.duck, 10f32.powf(-duck_db / 20.0));
         put(&self.mic_gain, if cfg.mic.mute { 0.0 } else { dsp::mic_gain(cfg.mic.gain) });
         self.mic_noise.store(index_of(&["off", "normal", "strong"], &cfg.mic.noise), Relaxed);
         self.mic_agc.store(cfg.mic.agc, Relaxed);
@@ -986,7 +988,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             mix.update(&p, frames);
             let limit = p.limiter.load(Relaxed);
             let clarity = p.clarity.load(Relaxed);
-            let ducking = p.ducking.load(Relaxed);
+            let ducking = load(&p.duck);
             let monitor = p.monitor.load(Relaxed);
             let targets: [f32; N] = std::array::from_fn(|i| load(&p.gain[i]));
             let mut locked: [_; N] = std::array::from_fn(|i| lock(&out_rings[i]));
@@ -1032,7 +1034,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     let [el, er] = &mut mix.ch_eq[c];
                     ch[c] = (el.run(a * g), er.run(b * g));
                 }
-                // someone talks in Chat: Game, Media and Music step back by 12 dB, Aux stays
+                // someone talks in Chat: Game, Media and Music step back, Aux stays
                 let duck = mix.ducker.run(chat, ducking);
                 let (mut l, mut r) = (0.0f32, 0.0f32);
                 for c in 0..N {
