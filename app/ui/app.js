@@ -239,6 +239,9 @@ function defaults(c) {
   c.clarity ??= false;
   c.chat_denoise ??= false;
   c.auto_volume ??= 'off';
+  // no prototype, as for the presets: a profile named "toString" is a plain key
+  c.profiles = Object.assign(Object.create(null), c.profiles && typeof c.profiles === 'object' && !Array.isArray(c.profiles) ? c.profiles : {});
+  if (!(c.profile in c.profiles)) c.profile = '';
   // no prototype: a preset named "__proto__" or "toString" is a plain key, never an inherited one
   c.eq_presets = Object.assign(Object.create(null), curves(c.eq_presets));
   c.eq_edits = Object.fromEntries(Object.entries(curves(c.eq_edits)).filter(([k]) => isBuiltIn(k)));
@@ -960,6 +963,88 @@ function bindDevices() {
       s.addEventListener('change', () => { devCfg()[key] = s.value; if (cfg) save(); paintDevices(); });
     }
   }
+}
+
+// ---------- profiles ----------
+// A profile is a snapshot of the sound, not of the setup: devices, the microphone and the app
+// assignments stay as they are when one is picked.
+const PROFILE_MAX = 6;
+const PROFILE_KEYS = ['chatmix', 'bass', 'auto_volume', 'clarity'];
+const profileNow = () => ({
+  ...Object.fromEntries(CHANNELS.map(([id]) => [id, { volume: cfg[id].volume, mute: cfg[id].mute, eq: cfg[id].eq }])),
+  ...Object.fromEntries(PROFILE_KEYS.map((k) => [k, cfg[k]])),
+});
+// field by field: the settings file comes back with its keys in another order
+const profileChanged = () => {
+  const [now, p] = [profileNow(), cfg.profiles[cfg.profile]];
+  if (!p) return false;
+  return PROFILE_KEYS.some((k) => now[k] !== p[k]) || CHANNELS.some(([id]) => ['volume', 'mute', 'eq'].some((k) => now[id][k] !== p[id]?.[k]));
+};
+
+function applyProfile(name) {
+  const p = cfg.profiles[name];
+  for (const [id] of CHANNELS) Object.assign(cfg[id], p[id]);
+  for (const k of PROFILE_KEYS) if (k in p) cfg[k] = p[k];
+  cfg.profile = name;
+}
+
+function buildProfiles() {
+  const sel = $('profile');
+  const input = $('profile-name');
+  const naming = (on) => {
+    sel.hidden = on;
+    input.hidden = !on;
+    input.value = '';
+    input.removeAttribute('aria-invalid');
+    input.title = '';
+    (on ? input : sel).focus();
+  };
+  sel.addEventListener('change', () => {
+    const v = sel.value;
+    if (v === '!new') return naming(true);
+    if (v === '!update') cfg.profiles[cfg.profile] = profileNow();
+    else if (v === '!delete') { delete cfg.profiles[cfg.profile]; cfg.profile = ''; }
+    else if (v.startsWith('p:')) applyProfile(v.slice(2));
+    paintAll();
+    save();
+  });
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') return naming(false);
+    if (e.key !== 'Enter') return;
+    const n = input.value.trim();
+    if (!n) return naming(false);
+    // a name already in use would silently replace that profile
+    if (n in cfg.profiles) {
+      input.setAttribute('aria-invalid', 'true');
+      input.title = t('So heißt schon eines deiner Profile');
+      return;
+    }
+    cfg.profiles[n] = profileNow();
+    cfg.profile = n;
+    naming(false);
+    paintAll();
+    save();
+  });
+  input.addEventListener('input', () => input.removeAttribute('aria-invalid'));
+  input.addEventListener('blur', () => input.hidden || naming(false));
+  let shown = '';
+  painters.push(() => {
+    const names = Object.keys(cfg.profiles);
+    const changed = profileChanged();
+    // rebuilt only when something in it changed, never under an open list
+    const sig = JSON.stringify([names, cfg.profile, changed]);
+    if (sig === shown) return;
+    shown = sig;
+    sel.replaceChildren();
+    if (!cfg.profile) sel.add(new Option(t('Keins'), ''));
+    for (const n of names) sel.add(new Option(n === cfg.profile && changed ? t('{0} (geändert)', n) : n, 'p:' + n));
+    sel.add(Object.assign(new Option('──────', '-'), { disabled: true }));
+    if (changed) sel.add(new Option(t('Änderungen speichern'), '!update'));
+    const full = names.length >= PROFILE_MAX;
+    sel.add(Object.assign(new Option(full ? t('Höchstens {0} Profile, lösch zuerst eins', PROFILE_MAX) : t('Speichern als …'), '!new'), { disabled: full }));
+    if (cfg.profile) sel.add(new Option(t('„{0}“ löschen', cfg.profile), '!delete'));
+    sel.value = cfg.profile ? 'p:' + cfg.profile : '';
+  });
 }
 
 // ---------- automation ----------
@@ -1702,6 +1787,7 @@ async function init() {
   buildSound();
   buildMic();
   buildAuto();
+  buildProfiles();
   for (const b of document.querySelectorAll('.tab')) {
     b.addEventListener('click', () => {
       tab = b.dataset.tab;

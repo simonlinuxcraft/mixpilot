@@ -15,6 +15,11 @@
       <span class="sub" data-tauri-drag-region>Ton für alles, ohne Studio-Diplom</span>
     </div>
     <span id="core-status" class="core-status" aria-live="polite"></span>
+    <div class="pill profile" title="Ein Profil merkt sich Lautstärken und Stumm, das EQ-Preset je Kanal, ChatMix, Bass, Auto-Lautstärke und Stimmen klarer">
+      <span id="profile-label">Profil</span>
+      <select id="profile" class="mini" aria-labelledby="profile-label"></select>
+      <input id="profile-name" class="chip-name" type="text" maxlength="20" spellcheck="false" placeholder="Name" aria-label="Name für das neue Profil" hidden>
+    </div>
     <div class="pill" title="Autopilot: Apps automatisch einsortieren, Ducking und Nachtmodus. Aus = alles bleibt, wie du es einstellst.">
       <span id="led" class="led"></span>
       <span>Autopilot</span>
