@@ -19,4 +19,4 @@ jobs:
         working-directory: app
         run: cargo clippy --locked --all-targets -- -D warnings && cargo test --locked
       - name: UI and worker
-        run: for f in app/ui/*.js; do node --check "$f"; done && node worker/test.mjs
+        run: for f in app/ui/*.js; do node --check "$f"; done && node worker/test.mjs && node app/check.mjs

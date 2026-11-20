@@ -125,6 +125,7 @@ Snap:
     cargo test --manifest-path core/Cargo.toml
     cargo test --manifest-path app/Cargo.toml
     node worker/test.mjs
+    node app/check.mjs
 
 The live tests run against a private PipeWire without hardware, never against your own audio:
 
