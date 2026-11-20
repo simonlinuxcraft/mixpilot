@@ -1028,9 +1028,9 @@ const COMMANDS: [&str; 5] = ["--toggle-mute", "--mute", "--unmute", "--toggle-au
 
 fn run_command(cmd: &str) {
     let done = match cmd {
-        "--toggle-mute" => set_mic_mute(|on| !on),
-        "--mute" => set_mic_mute(|_| true),
-        "--unmute" => set_mic_mute(|_| false),
+        "--toggle-mute" => key_mute(|on| !on),
+        "--mute" => key_mute(|_| true),
+        "--unmute" => key_mute(|_| false),
         "--toggle-autopilot" => update_config(|c| c["auto"] = Value::Bool(!c["auto"].as_bool().unwrap_or(true))),
         _ => Ok(()),
     };
@@ -1130,8 +1130,41 @@ fn set_mic_mute(f: impl FnOnce(bool) -> bool) -> Result<(), String> {
     .inspect_err(|e| eprintln!("mixpilot: microphone mute: {e}"))
 }
 
+/// Mute from the push-to-mute key or a command. In a full-screen game or without a tray nothing
+/// else shows which way it went, so the desktop says it for two seconds.
+fn key_mute(f: impl FnOnce(bool) -> bool) -> Result<(), String> {
+    let mut muted = false;
+    set_mic_mute(|on| {
+        muted = f(on);
+        muted
+    })?;
+    notify_mute(muted);
+    Ok(())
+}
+
+fn notify_mute(muted: bool) {
+    use dbus::arg::{PropMap, Variant};
+    // the next one replaces the last instead of stacking up
+    static LAST: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let Ok(c) = dbus::blocking::Connection::new_session() else { return };
+    let service = c.with_proxy("org.freedesktop.Notifications", "/org/freedesktop/Notifications", Duration::from_secs(1));
+    let (icon, text) = if muted {
+        ("microphone-sensitivity-muted-symbolic", tr("Mikrofon stumm", "Microphone muted"))
+    } else {
+        ("audio-input-microphone-symbolic", tr("Mikrofon an", "Microphone on"))
+    };
+    let mut hints = PropMap::new();
+    hints.insert("transient".into(), Variant(Box::new(true)));
+    hints.insert("desktop-entry".into(), Variant(Box::new("mixpilot".to_string())));
+    let last = LAST.load(std::sync::atomic::Ordering::Relaxed);
+    let sent: Result<(u32,), _> = service.method_call("org.freedesktop.Notifications", "Notify", ("Mixpilot", last, icon, text, "", Vec::<&str>::new(), hints, 2000i32));
+    if let Ok((id,)) = sent {
+        LAST.store(id, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 fn toggle_mic_mute() {
-    let _ = set_mic_mute(|on| !on);
+    let _ = key_mute(|on| !on);
 }
 
 /// The window's way out of a mute when there is neither a tray nor a push-to-mute key.

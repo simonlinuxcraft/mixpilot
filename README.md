@@ -80,6 +80,7 @@ Needs PipeWire with WirePlumber, the default on most current distributions
 - Microphone test: record five seconds and hear how the others hear you
 - Push-to-mute: one key mutes and unmutes the microphone from anywhere, picked in your desktop's own shortcut dialog (GNOME 48 or newer, KDE Plasma)
 - On other desktops bind a key to `mixpilot --toggle-mute` in the desktop's keyboard settings. `--mute`, `--unmute`, `--toggle-autopilot` and `--quit` work the same way
+- The key and these commands show a short desktop notification, so you know which way the mute went while a game is in full screen
 
 **Automation**
 
