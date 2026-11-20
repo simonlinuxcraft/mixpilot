@@ -27,7 +27,7 @@ use pw::metadata::{Metadata, MetadataListener};
 use pw::node::{Node, NodeListener};
 use pw::properties::properties;
 use pw::spa;
-use pw::stream::{StreamBox, StreamFlags, StreamRc, StreamState};
+use pw::stream::{StreamFlags, StreamRc, StreamState};
 use pw::types::ObjectType;
 use spa::pod::{serialize::PodSerializer, Object, Pod, Value};
 
@@ -191,6 +191,34 @@ fn format_pod(channels: u32) -> Vec<u8> {
     .expect("format pod")
     .0
     .into_inner()
+}
+
+/// What Mixpilot itself adds between an app and the device: one cycle in the rings (measured at
+/// quantum 256 and 1024), the limiter's lookahead, and up to the jitter reserve of `Backlog::trim`.
+const OWN_FRAMES: i32 = dsp::LOOKAHEAD as i32;
+const OWN_RESERVE: i32 = 128;
+
+/// The device's latency as the output stream learns it, plus Mixpilot's own, for the channels'
+/// inputs. None for the other direction (what comes from the apps) and for anything unreadable.
+fn app_latency(device: &[u8]) -> Option<Vec<u8>> {
+    use spa::sys::{
+        SPA_DIRECTION_INPUT, SPA_PARAM_LATENCY_direction, SPA_PARAM_LATENCY_maxQuantum, SPA_PARAM_LATENCY_maxRate,
+        SPA_PARAM_LATENCY_minQuantum, SPA_PARAM_LATENCY_minRate,
+    };
+    let (_, Value::Object(mut o)) = spa::pod::deserialize::PodDeserializer::deserialize_any_from(device).ok()? else { return None };
+    let input = o.properties.iter().any(|p| p.key == SPA_PARAM_LATENCY_direction && matches!(p.value, Value::Id(d) if d.0 == SPA_DIRECTION_INPUT));
+    if !input {
+        return None;
+    }
+    for p in &mut o.properties {
+        match &mut p.value {
+            Value::Float(cycles) if p.key == SPA_PARAM_LATENCY_minQuantum || p.key == SPA_PARAM_LATENCY_maxQuantum => *cycles += 1.0,
+            Value::Int(frames) if p.key == SPA_PARAM_LATENCY_minRate => *frames += OWN_FRAMES,
+            Value::Int(frames) if p.key == SPA_PARAM_LATENCY_maxRate => *frames += OWN_FRAMES + OWN_RESERVE,
+            _ => {}
+        }
+    }
+    Some(PodSerializer::serialize(Cursor::new(Vec::new()), &Value::Object(o)).ok()?.0.into_inner())
 }
 
 /// Output mix state, owned by the output stream's realtime callback.
@@ -832,8 +860,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut listeners = Vec::new();
 
     for (i, ch) in CHANNELS.iter().enumerate() {
-        let stream = StreamBox::new(
-            &core,
+        let stream = StreamRc::new(
+            core.clone(),
             &format!("mixpilot-{}", ch.id),
             properties! {
                 *pw::keys::MEDIA_TYPE => "Audio",
@@ -917,8 +945,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut mon_el = Elastic::default();
     let (p, lv, out_rings, mon_ring) = (params.clone(), levels.clone(), rings.clone(), mic_mon.clone());
     let (retry, reported) = (out_retry.clone(), out_reported.clone());
+    let sinks = streams.clone();
     let out_listener = output
         .add_local_listener_with_user_data(())
+        // The channels are tied to the output only through the rings, so PipeWire cannot pass the
+        // device's latency on to the apps by itself. Without it a video player does not know how
+        // late its sound is heard, which shows with Bluetooth.
+        .param_changed(move |_, _, id, pod| {
+            if id != spa::param::ParamType::Latency.as_raw() {
+                return;
+            }
+            if let Some(bytes) = pod.and_then(|p| app_latency(p.as_bytes())) {
+                for s in &sinks {
+                    let _ = s.update_params(&mut [Pod::from_bytes(&bytes).unwrap()]);
+                }
+            }
+        })
         .state_changed(move |_, _, _, new| match new {
             StreamState::Error(e) => {
                 if !reported.replace(true) {
@@ -1863,6 +1905,39 @@ mod tests {
         }
         let worst = out.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f32::max);
         assert!(worst < 0.06, "{worst}");
+    }
+
+    #[test]
+    fn apps_get_the_device_latency_plus_our_own() {
+        use crate::spa::{self, sys::*};
+        use crate::{app_latency, Cursor, Object, PodSerializer, Value};
+        let pod = |dir: u32| {
+            let prop = |key, value| spa::pod::Property { key, flags: spa::pod::PropertyFlags::empty(), value };
+            let o = Object {
+                type_: SPA_TYPE_OBJECT_ParamLatency,
+                id: SPA_PARAM_Latency,
+                properties: vec![
+                    prop(SPA_PARAM_LATENCY_direction, Value::Id(spa::utils::Id(dir))),
+                    prop(SPA_PARAM_LATENCY_minQuantum, Value::Float(1.0)),
+                    prop(SPA_PARAM_LATENCY_maxQuantum, Value::Float(1.0)),
+                    prop(SPA_PARAM_LATENCY_minRate, Value::Int(512)),
+                    prop(SPA_PARAM_LATENCY_maxRate, Value::Int(512)),
+                    prop(SPA_PARAM_LATENCY_minNs, Value::Long(150_000_000)),
+                ],
+            };
+            PodSerializer::serialize(Cursor::new(Vec::new()), &Value::Object(o)).unwrap().0.into_inner()
+        };
+        let out = app_latency(&pod(SPA_DIRECTION_INPUT)).expect("device latency");
+        let (_, Value::Object(o)) = spa::pod::deserialize::PodDeserializer::deserialize_any_from(&out).unwrap() else { panic!() };
+        let get = |k| o.properties.iter().find(|p| p.key == k).map(|p| p.value.clone());
+        assert_eq!(get(SPA_PARAM_LATENCY_minQuantum), Some(Value::Float(2.0)));
+        assert_eq!(get(SPA_PARAM_LATENCY_minRate), Some(Value::Int(512 + 48)));
+        assert_eq!(get(SPA_PARAM_LATENCY_maxRate), Some(Value::Int(512 + 48 + 128)));
+        // a Bluetooth device's own delay passes through untouched
+        assert_eq!(get(SPA_PARAM_LATENCY_minNs), Some(Value::Long(150_000_000)));
+        // the apps' side is none of the channels' business
+        assert!(app_latency(&pod(SPA_DIRECTION_OUTPUT)).is_none());
+        assert!(app_latency(b"junk").is_none());
     }
 
     #[test]

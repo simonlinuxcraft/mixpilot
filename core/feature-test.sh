@@ -302,6 +302,14 @@ check "media tone sits in Media" "$([ "$(links_of mp_test_media)" = "mixpilot_me
 pw-cat -p --target mp_test_out -P '{ node.name=mp_test_music application.name=mp_test_music }' "$W/tone.wav" >/dev/null 2>&1 &
 MUSIC=$!
 sleep 1
+# the channels are not linked to the output, so the core hands the device's latency on itself:
+# one cycle in the rings and 48 frames of limiter lookahead on top of the null sink's zero
+lat=$(pw-dump | python3 -c "
+import json,sys
+o=json.load(sys.stdin)
+n=next(x['id'] for x in o if x.get('info',{}).get('props',{}).get('node.name')=='mp_test_media')
+print(next((l.get('minRate') for x in o if x.get('type','').endswith('Port') and x['info']['props'].get('node.id')==n for l in x['info'].get('params',{}).get('Latency',[]) if l.get('direction')=='Input'),'none'))")
+check "an app in a channel learns the latency behind it ($lat frames)" "$([ "$lat" = 48 ] && echo ok || echo "minRate $lat")"
 check "music tone sits in Music" "$([ "$(links_of mp_test_music)" = "mixpilot_music " ] && echo ok || echo "linked to: $(links_of mp_test_music)")"
 check "state file meters Music" "$(python3 -c "import json; s=json.load(open('$STATE')); print('ok' if s['levels']['music'][0] > 0.1 else s['levels'])")"
 kill $MUSIC; MUSIC=

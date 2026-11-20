@@ -587,7 +587,7 @@ impl Ducker {
     }
 }
 
-const LOOKAHEAD: usize = 48; // 1 ms
+pub const LOOKAHEAD: usize = 48; // 1 ms
 /// The gain follows the lowest need of the last 25 to 50 ms: rising between the peaks of a bass wave
 /// would ripple at twice its frequency and distort it.
 const HOLD: usize = 1200;
