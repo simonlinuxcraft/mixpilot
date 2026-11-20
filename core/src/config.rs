@@ -330,20 +330,39 @@ fn backup_path(path: &Path) -> PathBuf {
     path.with_file_name(format!("{name}.broken-{y:04}{mo:02}{d:02}-{h:02}{mi:02}{s:02}"))
 }
 
-/// Moves an unreadable file aside and puts `good` (the last text that loaded) or the defaults in its
-/// place, with a note the window shows once. A file that is gone was deleted on purpose and stays gone.
+/// What still fits of a file that does not load as a whole: one wrong value (a hand edit, a newer
+/// version's format) drops only its own top-level key, which then plays with its default.
+fn salvage(text: &str) -> Option<serde_json::Value> {
+    let mut v = serde_json::from_str::<serde_json::Value>(text).ok().filter(serde_json::Value::is_object)?;
+    migrate(&mut v);
+    v.as_object_mut()?.retain(|k, val| {
+        let fits = serde_json::from_value::<Config>(serde_json::json!({ k.as_str(): val.clone() })).is_ok();
+        if !fits {
+            crate::log!("config: \"{k}\" does not fit and is dropped");
+        }
+        fits
+    });
+    Some(v)
+}
+
+/// Moves an unreadable file aside and puts `good` (the last text that loaded), else what still fits
+/// of the file itself, else the defaults in its place, with a note the window shows once. A file
+/// that is gone was deleted on purpose and stays gone.
 pub fn recover(path: &Path, good: Option<&str>) {
+    let own = if good.is_none() { std::fs::read_to_string(path).ok().and_then(|t| salvage(&t)) } else { None };
     let backup = backup_path(path);
     if std::fs::rename(path, &backup).is_err() {
         return;
     }
+    let from = if good.is_some() { "last working one" } else if own.is_some() { "its readable settings" } else { "defaults" };
     let mut v = good
         .and_then(|t| serde_json::from_str::<serde_json::Value>(t).ok())
         .filter(serde_json::Value::is_object)
+        .or(own)
         .unwrap_or_else(|| serde_json::to_value(Config::default()).unwrap_or_default());
     v["config_reset"] = backup.display().to_string().into();
     match save(path, &v) {
-        Ok(()) => crate::log!("config: unreadable file kept as {}, {} loaded", backup.display(), if good.is_some() { "last working one" } else { "defaults" }),
+        Ok(()) => crate::log!("config: unreadable file kept as {}, {from} loaded", backup.display()),
         Err(e) => crate::log!("cannot write {}: {e}", path.display()),
     }
 }
@@ -355,7 +374,7 @@ pub fn load_or_create(path: &Path) -> Config {
         return load(path).unwrap_or_else(|e| {
             crate::log!("{} unreadable ({e})", path.display());
             recover(path, None);
-            Config::default()
+            load(path).unwrap_or_default()
         });
     }
     let cfg = Config::default();
@@ -488,6 +507,14 @@ mod tests {
         assert_eq!(note(&path), Some(b[0].clone()));
         assert!(load(&path).is_ok());
         std::fs::remove_file(&b[0]).unwrap();
+
+        // at start with one wrong value: only that key is lost, keys only the app knows stay
+        std::fs::write(&path, r#"{"bass":"loud","chatmix":30,"mic":{"mute":true},"setup_done":true}"#).unwrap();
+        let c = load_or_create(&path);
+        assert_eq!((c.bass, c.chatmix, c.mic.mute), (0.0, 30.0, true));
+        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!((v.get("bass"), v["setup_done"].as_bool()), (None, Some(true)));
+        std::fs::remove_file(&backups(&dir)[0]).unwrap();
 
         // while running: the last text that loaded comes back, keys only the app knows included
         std::fs::write(&path, r#"{"bass":"loud"}"#).unwrap();
