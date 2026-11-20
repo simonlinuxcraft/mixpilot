@@ -69,6 +69,7 @@ Needs PipeWire with WirePlumber, the default on most current distributions
 - Auto volume: Gentle evens out jumps between apps, Night lifts quiet parts and tames explosions
 - Hearing protection limiter with 1 ms lookahead
 - Clearer voices for movies and streams
+- Noise suppression for the Chat channel, against the fans and keyboards of the others
 
 **Microphone**
 

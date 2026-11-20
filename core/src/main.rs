@@ -68,6 +68,7 @@ struct Params {
     auto_volume: AtomicU32,
     /// gain of the ducked channels while someone talks in Chat, 1.0 = ducking off
     duck: AtomicU32,
+    chat_denoise: AtomicBool,
     mic_gain: AtomicU32,
     mic_noise: AtomicU32,
     mic_agc: AtomicBool,
@@ -115,6 +116,7 @@ impl Params {
         self.clarity.store(cfg.clarity, Relaxed);
         let av = if night { 2 } else { index_of(&["off", "soft", "night"], &cfg.auto_volume) };
         self.auto_volume.store(av, Relaxed);
+        self.chat_denoise.store(cfg.chat_denoise, Relaxed);
         let duck_db = if cfg.ducking && cfg.auto { sanitize(cfg.duck_db).clamp(3.0, 24.0) } else { 0.0 };
         put(&self.duck, 10f32.powf(-duck_db / 20.0));
         put(&self.mic_gain, if cfg.mic.mute { 0.0 } else { dsp::mic_gain(cfg.mic.gain) });
@@ -223,8 +225,62 @@ fn app_latency(device: &[u8]) -> Option<Vec<u8>> {
     Some(PodSerializer::serialize(Cursor::new(Vec::new()), &Value::Object(o)).ok()?.0.into_inner())
 }
 
+/// RNNoise on the Chat channel, against the fans and keyboards of the others. It works on 10 ms
+/// frames, so Chat plays 10 ms later while it is on.
+struct ChatDenoise {
+    state: [Box<DenoiseState<'static>>; 2],
+    input: [[f32; FRAME]; 2],
+    clean: [[f32; FRAME]; 2],
+    pos: usize,
+    /// samples since it was switched on; the first frames out of RNNoise are not usable yet
+    warm: usize,
+    /// how far the cleaned sound is blended in
+    wet: f32,
+    /// silent samples in a row: RNNoise rests while nobody sends anything
+    idle: usize,
+}
+
+impl ChatDenoise {
+    fn new() -> Self {
+        Self { state: [DenoiseState::new(), DenoiseState::new()], input: [[0.0; FRAME]; 2], clean: [[0.0; FRAME]; 2], pos: 0, warm: 0, wet: 0.0, idle: 0 }
+    }
+
+    #[inline]
+    fn run(&mut self, l: f32, r: f32, on: bool) -> (f32, f32) {
+        if !on && self.wet == 0.0 {
+            self.warm = 0;
+            return (l, r);
+        }
+        if self.warm == 0 {
+            (self.input, self.clean, self.pos) = ([[0.0; FRAME]; 2], [[0.0; FRAME]; 2], 0);
+        }
+        self.warm = (self.warm + 1).min(2 * FRAME);
+        self.idle = if l == 0.0 && r == 0.0 { (self.idle + 1).min(4 * FRAME) } else { 0 };
+        let den = (self.clean[0][self.pos] / 32768.0, self.clean[1][self.pos] / 32768.0);
+        // RNNoise works on 16-bit scale
+        (self.input[0][self.pos], self.input[1][self.pos]) = (l * 32768.0, r * 32768.0);
+        self.pos += 1;
+        if self.pos == FRAME {
+            self.pos = 0;
+            if self.idle < 4 * FRAME {
+                for c in 0..2 {
+                    self.state[c].process_frame(&mut self.clean[c], &self.input[c]);
+                }
+            } else {
+                self.clean = [[0.0; FRAME]; 2];
+            }
+        }
+        // switching blends over one frame instead of jumping by the 10 ms the cleaned sound is late
+        let want = if on && self.warm >= 2 * FRAME { 1.0 } else { 0.0 };
+        let step = 1.0 / FRAME as f32;
+        self.wet += (want - self.wet).clamp(-step, step);
+        (l + (den.0 - l) * self.wet, r + (den.1 - r) * self.wet)
+    }
+}
+
 /// Output mix state, owned by the output stream's realtime callback.
 struct Mix {
+    chat_denoise: ChatDenoise,
     gains: [Smooth; N],
     ducker: Ducker,
     ch_eq: [[Eq10; 2]; N],
@@ -288,6 +344,7 @@ fn cut(ring: &mut VecDeque<f32>, n: usize, ch: usize) {
 impl Mix {
     fn new() -> Self {
         Self {
+            chat_denoise: ChatDenoise::new(),
             gains: [Smooth::new(0.0, 20.0); N],
             ducker: Ducker::new(),
             ch_eq: Default::default(),
@@ -989,6 +1046,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let limit = p.limiter.load(Relaxed);
             let clarity = p.clarity.load(Relaxed);
             let ducking = load(&p.duck);
+            let denoise = p.chat_denoise.load(Relaxed);
             let monitor = p.monitor.load(Relaxed);
             let targets: [f32; N] = std::array::from_fn(|i| load(&p.gain[i]));
             let mut locked: [_; N] = std::array::from_fn(|i| lock(&out_rings[i]));
@@ -1025,6 +1083,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         (dsp::flush(mix.held[c].0 * 0.98), dsp::flush(mix.held[c].1 * 0.98))
                     };
                     mix.held[c] = (a, b);
+                    // before the ducking listens, so the others' noise alone does not duck the game
+                    let (a, b) = if c == 1 { mix.chat_denoise.run(a, b, denoise) } else { (a, b) };
                     if c == 1 && targets[1] > 0.0 {
                         chat = a.abs().max(b.abs());
                     }
@@ -1907,6 +1967,39 @@ mod tests {
         }
         let worst = out.windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f32::max);
         assert!(worst < 0.06, "{worst}");
+    }
+
+    #[test]
+    fn chat_denoise_removes_steady_noise_and_is_exact_when_off() {
+        let mut d = crate::ChatDenoise::new();
+        let mut seed = 1u32;
+        let mut noise = || {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 8) as f32 / 8_388_608.0 * 0.1 - 0.1
+        };
+        // a fan: noise that falls off above a few hundred hertz
+        let mut low = 0f32;
+        let mut noise = || {
+            low += (noise() - low) * 0.05;
+            low
+        };
+        assert_eq!(d.run(0.3, -0.2, false), (0.3, -0.2));
+        let (mut dry, mut wet) = (0f32, 0f32);
+        for i in 0..96_000 {
+            let x = noise();
+            let (l, r) = d.run(x, x, true);
+            assert!(l.is_finite() && r.is_finite());
+            if i >= 48_000 {
+                dry += x * x;
+                wet += l * l;
+            }
+        }
+        assert!(wet < dry * 0.1, "hiss down by less than 10 dB: {}", wet / dry);
+        // off again: after the blend the sound passes untouched
+        for _ in 0..2 * crate::FRAME {
+            d.run(0.1, 0.1, false);
+        }
+        assert_eq!(d.run(0.3, -0.2, false), (0.3, -0.2));
     }
 
     #[test]

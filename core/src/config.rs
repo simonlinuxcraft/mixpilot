@@ -137,6 +137,8 @@ pub struct Config {
     /// node.name of the microphone, empty = system default source
     pub input: String,
     pub mic: Mic,
+    /// noise suppression on what the others send in Chat
+    pub chat_denoise: bool,
     /// lower Game, Media and Music while someone talks in Chat
     pub ducking: bool,
     /// by how many dB, 3..=24
@@ -167,6 +169,7 @@ impl Default for Config {
             output: String::new(),
             input: String::new(),
             mic: Mic::default(),
+            chat_denoise: false,
             ducking: true,
             duck_db: 12.0,
             night: Night::default(),

@@ -237,6 +237,7 @@ function defaults(c) {
   c.bass ??= 0;
   c.limiter ??= true;
   c.clarity ??= false;
+  c.chat_denoise ??= false;
   c.auto_volume ??= 'off';
   // no prototype: a preset named "__proto__" or "toString" is a plain key, never an inherited one
   c.eq_presets = Object.assign(Object.create(null), curves(c.eq_presets));
@@ -725,6 +726,7 @@ function buildSound() {
   painters.push(() => ($('autovol-text').textContent = (AUTOVOL.find(([k]) => k === cfg.auto_volume) || AUTOVOL[0])[2]));
   bindSwitch('limiter', () => cfg.limiter, (v) => (cfg.limiter = v));
   bindSwitch('clarity', () => cfg.clarity, (v) => (cfg.clarity = v));
+  bindSwitch('chat-denoise', () => cfg.chat_denoise, (v) => (cfg.chat_denoise = v));
 
   const paintChips = presetChips($('eq-presets'));
   const bands = $('bands');

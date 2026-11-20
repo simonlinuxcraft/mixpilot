@@ -187,6 +187,8 @@ const EN = {
   'unbekannt': 'unknown',
   // automation
   'REGELN': 'RULES',
+  'Chat entrauschen': 'Clean up Chat',
+  'Nimmt Lüfter und Tastatur der anderen aus dem Chat-Kanal. Er spielt dann 10 ms später.': 'Takes the fans and keyboards of the others out of the Chat channel. It then plays 10 ms later.',
   'Game, Media und Musik': 'Game, Media and Music get',
   'dB leiser, solange im Chat gesprochen wird': 'dB quieter while someone talks in Chat',
   'Ducking-Stärke': 'Ducking depth',
