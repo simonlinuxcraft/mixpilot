@@ -223,8 +223,17 @@ fn update_config(f: impl FnOnce(&mut Value)) -> Result<(), String> {
     let _lock = CONFIG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut cfg = get_config()?;
     f(&mut cfg);
-    write_config(&cfg)
+    write_config(&cfg)?;
+    if let Some(sync) = TRAY_SYNC.get() {
+        sync(&cfg);
+    }
+    Ok(())
 }
+
+/// Autopilot and the microphone mute change only through `update_config`, so the tray follows from
+/// there instead of reading the file every second.
+type ConfigHook = Box<dyn Fn(&Value) + Send + Sync>;
+static TRAY_SYNC: std::sync::OnceLock<ConfigHook> = std::sync::OnceLock::new();
 
 /// The window sends its whole copy. The microphone mute (tray, push-to-mute key) and Autopilot (tray,
 /// `set_auto`) are written elsewhere, so the value on disk wins over a copy that may be a second old.
@@ -334,9 +343,9 @@ fn touch(path: PathBuf, last: &std::sync::Mutex<Option<Instant>>) {
     }
 }
 
-/// Live data from the core: meters, apps, events. Asking for it makes the core write it at 20 Hz
+/// Live data from the core: meters, apps, events, 20 times a second and so off the main thread. Asking for it makes the core write it at 20 Hz
 /// instead of once a second. `mic_test` keeps the microphone open while the microphone page is visible.
-#[tauri::command]
+#[tauri::command(async)]
 fn get_state(mic_test: bool) -> Result<Value, String> {
     static VIEWER: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
     static MIC: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
@@ -1187,23 +1196,21 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     // keep the check marks and the muted icon in step with changes made in the window
     let normal = Some(tray_icon);
     let muted_icon = tauri::include_image!("icons/tray-muted.png");
-    let mut shown = (true, false);
-    std::thread::spawn(move || {
-        loop {
-            if let Ok(c) = get_config() {
-                let now = (c.pointer("/auto").and_then(Value::as_bool).unwrap_or(true), c.pointer("/mic/mute").and_then(Value::as_bool).unwrap_or(false));
-                if now != shown {
-                    let _ = auto.set_checked(now.0);
-                    let _ = mute.set_checked(now.1);
-                    if now.1 != shown.1 {
-                        let _ = tray.set_icon(if now.1 { Some(muted_icon.clone()) } else { normal.clone() });
-                    }
-                    shown = now;
-                }
+    let shown = std::sync::Mutex::new((true, false));
+    let sync = move |c: &Value| {
+        let now = (c.pointer("/auto").and_then(Value::as_bool).unwrap_or(true), c.pointer("/mic/mute").and_then(Value::as_bool).unwrap_or(false));
+        let mut shown = shown.lock().unwrap_or_else(|e| e.into_inner());
+        if now != *shown {
+            let _ = auto.set_checked(now.0);
+            let _ = mute.set_checked(now.1);
+            if now.1 != shown.1 {
+                let _ = tray.set_icon(if now.1 { Some(muted_icon.clone()) } else { normal.clone() });
             }
-            std::thread::sleep(std::time::Duration::from_secs(1));
+            *shown = now;
         }
-    });
+    };
+    sync(&cfg);
+    let _ = TRAY_SYNC.set(Box::new(sync));
     Ok(())
 }
 
