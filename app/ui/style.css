@@ -166,7 +166,12 @@ main { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 14px 20px; displa
 .eqmenu { position: fixed; z-index: 30; display: flex; flex-direction: column; gap: 2px; max-width: 240px; padding: 4px; border-radius: 8px; background: var(--panel2); border: 1px solid var(--line2); box-shadow: 0 8px 24px rgba(0, 0, 0, .5); }
 .eqmenu button { min-height: 34px; padding: 0 14px; border: none; border-radius: 6px; background: transparent; color: #c9c6bf; font-weight: 600; font-size: 13px; text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .eqmenu button:hover { background: var(--panel); color: var(--text); }
-.eqmenu button[aria-checked="true"] { background: var(--acc2); color: var(--acc2-ink); }
+.eqmenu button[aria-checked="true"], .eqmenu button[aria-selected="true"] { background: var(--acc2); color: var(--acc2-ink); }
+.eqmenu button:disabled { opacity: .45; cursor: default; }
+.selmenu { max-width: 360px; overflow-y: auto; }
+.selmenu button { flex: none; min-height: 32px; font-weight: 500; }
+.selmenu button:focus-visible { outline: none; background: var(--panel); color: var(--text); }
+.selmenu button[aria-selected="true"]:focus-visible { background: var(--acc2); color: var(--acc2-ink); }
 .eqmenu-sep { height: 1px; margin: 2px 4px; background: var(--line2); }
 .appchips { display: flex; flex-wrap: wrap; gap: 4px; min-height: 22px; }
 .appchips span { padding: 2px 8px; border-radius: 10px; background: var(--seg-off); font-size: 11px; color: #c9c6bf; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

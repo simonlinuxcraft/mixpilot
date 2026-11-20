@@ -717,6 +717,94 @@ function openEqMenu(id, chip) {
   box.querySelector('[aria-checked="true"]').focus();
 }
 
+// ---------- select lists ----------
+// The list a <select> opens is drawn by the desktop, in the desktop's colours. The app shows its
+// own instead; the select stays the control with its label, value and keyboard focus.
+let selMenu = null;
+function closeSelMenu(refocus) {
+  if (!selMenu) return;
+  selMenu.box.remove();
+  if (refocus) selMenu.sel.focus();
+  selMenu = null;
+}
+
+function openSelMenu(sel, keyboard) {
+  closeSelMenu();
+  closeEqMenu();
+  const box = el('div', 'eqmenu selmenu');
+  box.setAttribute('role', 'listbox');
+  box.setAttribute('aria-label', sel.getAttribute('aria-label') ?? sel.labels?.[0]?.firstChild?.textContent?.trim() ?? '');
+  for (const o of sel.options) {
+    // a disabled row of dashes is a divider
+    if (o.disabled && /^[─-]+$/.test(o.text)) {
+      box.append(el('div', 'eqmenu-sep'));
+      continue;
+    }
+    const b = el('button', null, o.text);
+    b.setAttribute('role', 'option');
+    b.setAttribute('aria-selected', String(o.selected));
+    b.disabled = o.disabled;
+    b.addEventListener('click', () => {
+      // after the mouse the focus stays out of the way, after the keyboard it returns to the select
+      closeSelMenu(keyboard);
+      if (sel.value === o.value) return;
+      sel.value = o.value;
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    box.append(b);
+  }
+  box.addEventListener('keydown', (e) => {
+    const items = [...box.querySelectorAll('button:not(:disabled)')];
+    const i = items.indexOf(document.activeElement);
+    const to = { ArrowDown: (i + 1) % items.length, ArrowUp: (i + items.length - 1) % items.length, Home: 0, End: items.length - 1 }[e.key];
+    if (to !== undefined) {
+      e.preventDefault();
+      items[to].focus();
+    } else if (e.key === 'Escape' || e.key === 'Tab') {
+      e.stopPropagation();
+      closeSelMenu(true);
+    } else if (e.key.length === 1 && e.key !== ' ') {
+      // a letter or digit jumps to the next entry that starts with it
+      const k = e.key.toLowerCase();
+      [...items.slice(i + 1), ...items.slice(0, i + 1)].find((b) => b.textContent.toLowerCase().startsWith(k))?.focus();
+    }
+  });
+  document.body.append(box);
+  const r = sel.getBoundingClientRect();
+  box.style.minWidth = `${r.width}px`;
+  const below = innerHeight - r.bottom - 12;
+  const up = below < Math.min(box.offsetHeight, 200) && r.top > below;
+  box.style.maxHeight = `${(up ? r.top : innerHeight - r.bottom) - 12}px`;
+  box.style.left = `${Math.max(8, Math.min(r.left, innerWidth - box.offsetWidth - 8))}px`;
+  if (up) box.style.bottom = `${innerHeight - r.top + 4}px`;
+  else box.style.top = `${r.bottom + 4}px`;
+  selMenu = { box, sel };
+  const at = box.querySelector('[aria-selected="true"]') ?? box.querySelector('button:not(:disabled)');
+  at?.focus({ preventScroll: true });
+  at?.scrollIntoView({ block: 'nearest' });
+}
+
+document.addEventListener('mousedown', (e) => {
+  const sel = e.target.closest?.('select');
+  if (selMenu && !selMenu.box.contains(e.target)) {
+    const again = selMenu.sel === sel;
+    closeSelMenu();
+    // a second click on the same select only closes its list
+    if (again) return e.preventDefault();
+  }
+  if (sel && !sel.disabled) {
+    e.preventDefault();
+    openSelMenu(sel, false);
+  }
+}, true);
+document.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'SELECT' && [' ', 'Enter', 'ArrowDown', 'ArrowUp'].includes(e.key)) {
+    e.preventDefault();
+    openSelMenu(e.target, true);
+  }
+}, true);
+for (const ev of ['blur', 'resize']) window.addEventListener(ev, () => closeSelMenu());
+
 function buildSound() {
   bindSwitch('bass-on', () => cfg.bass > 0, (on) => {
     if (on) cfg.bass = cfg.bass_last || 50;
