@@ -488,6 +488,16 @@ fn set_autostart(on: bool) -> Result<(), String> {
     std::fs::write(&file, entry).map_err(|e| e.to_string())
 }
 
+/// An entry whose program is gone (a renamed AppImage, a moved build) fails silently at the next
+/// login. One that still points at a working program is left alone, whichever build is running.
+fn refresh_autostart() {
+    let Ok(text) = std::fs::read_to_string(autostart_file()) else { return };
+    let target = text.lines().find_map(|l| l.strip_prefix("Exec=")).and_then(|e| e.strip_suffix(" --background")).map(|e| e.trim_matches('"'));
+    if std::env::var_os("SNAP").is_none() && target.is_some_and(|t| !std::path::Path::new(t).exists()) {
+        let _ = set_autostart(true);
+    }
+}
+
 /// A path as one quoted Exec argument of a desktop entry. After an update replaced the running
 /// binary, Linux names it "<path> (deleted)". Inside quotes the spec reserves " ` $ \ (escaped
 /// with a backslash, itself escaped once more for the string value) and % (doubled).
@@ -1296,6 +1306,7 @@ fn main() {
                 Ok(Err(e)) => eprintln!("mixpilot: tray: {e}"),
                 Err(_) => eprintln!("mixpilot: tray: no AppIndicator library"),
             }
+            refresh_autostart();
             listen(handle.clone());
             let restore = get_config().ok().and_then(|c| c["mic_hotkey"].as_bool()).unwrap_or(false);
             hotkey::start(restore, toggle_mic_mute);
