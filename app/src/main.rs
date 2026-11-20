@@ -711,8 +711,12 @@ fn xdg_open(url: &str) {
 }
 
 const BUG_EMAIL: &str = "simonlinuxcraft@pm.me";
-/// The proxy URL, set at build time only (the Web3Forms key stays on the server); without it, mail.
-const BUG_PROXY: Option<&str> = option_env!("MIXPILOT_BUG_URL");
+/// The proxy that forwards reports (the Web3Forms key stays on the server). Every package format
+/// sends through it; MIXPILOT_BUG_URL at build time points a fork somewhere else.
+const BUG_PROXY: Option<&str> = Some(match option_env!("MIXPILOT_BUG_URL") {
+    Some(url) => url,
+    None => "https://mixpilot-bugreport.mixpilot.workers.dev/submit",
+});
 
 fn package() -> &'static str {
     if std::env::var_os("SNAP").is_some() {
