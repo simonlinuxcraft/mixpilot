@@ -132,19 +132,17 @@ const LV_MASTER: usize = 2 * N;
 const LV_MIC: usize = 2 * N + 2;
 const LV_MIC_IN: usize = 2 * N + 3;
 const LV_MIC_RAW: usize = 2 * N + 4;
+/// How far the limiter turned down (0 = not at all) and the auto level's gain, both linear: a bug
+/// report then shows a limiter that works all the time or a microphone turned up to its end.
+const LV_LIMIT: usize = 2 * N + 5;
+const LV_MIC_AGC: usize = 2 * N + 6;
 #[derive(Default)]
-struct Levels([AtomicU32; 2 * N + 5]);
+struct Levels([AtomicU32; 2 * N + 7]);
 
 /// Output cycles per channel that found a block only partly written: the sink ran after the output.
 /// PipeWire does not see these, pw-top shows no error for them.
 static SHORT: [AtomicU32; N] = [const { AtomicU32::new(0) }; N];
 
-impl Levels {
-    fn raise(&self, i: usize, v: f32) {
-        if v.is_finite() {
-            // non-negative f32 bit patterns order like the values, so fetch_max on bits works
-            self.0[i].fetch_max(v.abs().to_bits(), Relaxed);
-        }
 /// A running output keeps the device awake for good. After `SLEEP_TICKS` without sound on any
 /// channel the main loop pauses it; a channel that hears sound again sets HEARD and it resumes.
 static HEARD: AtomicBool = AtomicBool::new(false);
@@ -153,8 +151,14 @@ const SLEEP_TICKS: u32 = 5000 / TICK_MS as u32;
 /// -100 dBFS, below 16 bit dither: apps that play "silence" with dither must not hold the device
 const QUIET: f32 = 1e-5;
 
+impl Levels {
+    fn raise(&self, i: usize, v: f32) {
+        if v.is_finite() {
+            // non-negative f32 bit patterns order like the values, so fetch_max on bits works
+            self.0[i].fetch_max(v.abs().to_bits(), Relaxed);
+        }
     }
-    fn take(&self) -> [f32; 2 * N + 5] {
+    fn take(&self) -> [f32; 2 * N + 7] {
         std::array::from_fn(|i| f32::from_bits(self.0[i].swap(0, Relaxed)))
     }
 }
@@ -729,7 +733,7 @@ fn fresh(path: &Path, secs: u64) -> bool {
         .is_ok_and(|t| t.elapsed().is_ok_and(|d| d.as_secs() < secs))
 }
 
-fn levels_json(l: &[f32; 2 * N + 5], mic_on: bool) -> serde_json::Value {
+fn levels_json(l: &[f32; 2 * N + 7], mic_on: bool) -> serde_json::Value {
     let mut m = serde_json::Map::new();
     for (i, ch) in CHANNELS.iter().enumerate() {
         m.insert(ch.id.into(), serde_json::json!([l[2 * i], l[2 * i + 1]]));
@@ -739,6 +743,9 @@ fn levels_json(l: &[f32; 2 * N + 5], mic_on: bool) -> serde_json::Value {
     m.insert("mic_in".into(), serde_json::json!(if mic_on { l[LV_MIC_IN] } else { -1.0 }));
     // at full scale the device clipped before Mixpilot got the signal
     m.insert("mic_raw".into(), serde_json::json!(if mic_on { l[LV_MIC_RAW] } else { -1.0 }));
+    let db = |gain: f32| (200.0 * gain.max(1e-3).log10()).round() / 10.0;
+    m.insert("limiter_db".into(), serde_json::json!(db(1.0 - l[LV_LIMIT])));
+    m.insert("mic_agc_db".into(), serde_json::json!(if mic_on && l[LV_MIC_AGC] > 0.0 { db(l[LV_MIC_AGC]) } else { 0.0 }));
     serde_json::Value::Object(m)
 }
 
@@ -860,6 +867,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let frames = (end - start) / 8;
                 let keep = frames.min(RING_MAX / 2);
                 let bytes = &bytes[start + (frames - keep) * 8..start + frames * 8];
+                let samples = bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b));
+                if samples.clone().any(|v| v.abs() > QUIET) {
+                    HEARD.store(true, Relaxed);
+                } else if ASLEEP.load(Relaxed) {
+                    return;
+                }
                 let mut ring = lock(&rings[i]);
                 // drop oldest first so the push never grows past the preallocated capacity
                 let over = (ring.len() + keep * 2).saturating_sub(RING_MAX);
@@ -869,12 +882,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 ring.extend(samples);
             })
-                let samples = bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b));
-                if samples.clone().any(|v| v.abs() > QUIET) {
-                    HEARD.store(true, Relaxed);
-                } else if ASLEEP.load(Relaxed) {
-                    return;
-                }
             .register().unwrap_or_else(|e| die(e));
         stream.connect(
             spa::utils::Direction::Input,
@@ -956,6 +963,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 false
             };
             let mut peaks = [0f32; LV_MASTER + 2];
+            let mut limited = 0f32;
 
             for f in 0..frames {
                 let mut ch = [(0f32, 0f32); N];
@@ -1004,6 +1012,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 l += v * 0.8;
                 r += v * 0.8;
                 (l, r) = mix.limiter.run(l, r, limit);
+                limited = limited.max(mix.limiter.reduction());
                 peaks[LV_MASTER] = peaks[LV_MASTER].max(l.abs());
                 peaks[LV_MASTER + 1] = peaks[LV_MASTER + 1].max(r.abs());
                 bytes[f * 8..f * 8 + 4].copy_from_slice(&l.to_le_bytes());
@@ -1014,6 +1023,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             for (i, v) in peaks.iter().enumerate() {
                 lv.raise(i, *v);
             }
+            lv.raise(LV_LIMIT, limited);
             let chunk = d.chunk_mut();
             *chunk.offset_mut() = 0;
             *chunk.stride_mut() = 8;
@@ -1148,6 +1158,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             lv.raise(LV_MIC, peak);
             lv.raise(LV_MIC_IN, in_peak);
             lv.raise(LV_MIC_RAW, raw);
+            if p.mic_agc.load(Relaxed) {
+                lv.raise(LV_MIC_AGC, mic_dsp.agc.level());
+            }
         })
         .register().unwrap_or_else(|e| die(e));
 
@@ -1424,6 +1437,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 out_ticks.set(0);
                 let _ = out.disconnect();
                 out_retry.set(false);
+                // a fresh connection is active
+                ASLEEP.store(false, Relaxed);
+                quiet.set(0);
                 if let Err(e) = out.connect(spa::utils::Direction::Output, None, CONNECT_FLAGS, &mut [Pod::from_bytes(&stereo).unwrap()]) {
                     log!("output reconnect failed: {e}");
                     out_retry.set(true);
@@ -1431,24 +1447,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
 
-        // microphone on demand
-        // leftovers would read as a late microphone and play stale voice on the next start
-        let close_mic = || {
-            let _ = mic.disconnect();
-            lock(&mic_out).clear();
-            lock(&mic_mon).clear();
-            mic_on.set(false);
-        };
-                // a fresh connection is active
-                ASLEEP.store(false, Relaxed);
-                quiet.set(0);
-        if mic_on.get() && mic_pinned.get() && rcfg.borrow().input.is_empty() {
-            close_mic();
-        }
-        let mic_backoff = || {
-            mic_wait.set(RETRY_TICKS << mic_fails.get().min(5));
-            mic_fails.set(mic_fails.get() + 1);
-            mic_ok.set(0);
         // hearing yourself needs the output as well
         if HEARD.swap(false, Relaxed) || rcfg.borrow().mic.monitor {
             quiet.set(0);
@@ -1468,6 +1466,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             SHORT.iter().for_each(|s| s.store(0, Relaxed));
         }
 
+        // microphone on demand
+        // leftovers would read as a late microphone and play stale voice on the next start
+        let close_mic = || {
+            let _ = mic.disconnect();
+            lock(&mic_out).clear();
+            lock(&mic_mon).clear();
+            mic_on.set(false);
+        };
+        if mic_on.get() && mic_pinned.get() && rcfg.borrow().input.is_empty() {
+            close_mic();
+        }
+        let mic_backoff = || {
+            mic_wait.set(RETRY_TICKS << mic_fails.get().min(5));
+            mic_fails.set(mic_fails.get() + 1);
+            mic_ok.set(0);
         };
         if merr.replace(false) {
             close_mic();

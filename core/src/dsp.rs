@@ -460,6 +460,11 @@ impl Agc {
     pub fn gain(&mut self) -> f32 {
         self.out.next(self.target)
     }
+
+    /// The gain it is heading for, linear.
+    pub fn level(&self) -> f32 {
+        self.target
+    }
 }
 
 /// Noise gate with an automatic threshold: it tracks the noise floor as the minimum loudness of the
@@ -616,6 +621,12 @@ impl Limiter {
             delay: [(0.0, 0.0); LOOKAHEAD],
             pos: 0,
         }
+    }
+
+    /// 0 while it lets everything through, towards 1 the harder it turns down.
+    #[inline]
+    pub fn reduction(&self) -> f32 {
+        1.0 - self.gain
     }
 
     /// Switched off: the same delay, so switching keeps the timing and never plays stale samples,

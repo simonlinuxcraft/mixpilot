@@ -783,13 +783,11 @@ fn system_info() -> String {
     let devs = list_devices();
     let names = |k: &str| devs[k].as_array().map(|a| a.iter().filter_map(|d| d["name"].as_str()).collect::<Vec<_>>().join(", ")).unwrap_or_default();
     // -1 when the core has the microphone closed
-    let mic_raw = std::fs::read(runtime_dir().join("mixpilot").join("state.json"))
-        .ok()
-        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-        .map(|s| s.pointer("/levels/mic_raw").map(|v| v.to_string()).unwrap_or_else(|| "-".into()))
-        .unwrap_or_else(|| "-".into());
+    let state = std::fs::read(runtime_dir().join("mixpilot").join("state.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok());
+    let level = |k: &str| state.as_ref().and_then(|s| s["levels"].get(k)).map(|v| v.to_string()).unwrap_or_else(|| "-".into());
+    let (mic_raw, limiter, agc) = (level("mic_raw"), level("limiter_db"), level("mic_agc_db"));
     format!(
-        "Mixpilot: {}\nOS: {os}\nKernel: {kernel}\nDesktop: {} | Session: {} | GDK_BACKEND: {}\nPackage: {package}\nAudio: {server}\nCore: {}\nOutput: {} | Input: {}\nDefault sink: {} | Default source: {}\nSinks: {}\nSources: {}\nMic level (raw): {mic_raw}\nMic: {}\nAutopilot: {} | Auto volume: {}",
+        "Mixpilot: {}\nOS: {os}\nKernel: {kernel}\nDesktop: {} | Session: {} | GDK_BACKEND: {}\nPackage: {package}\nAudio: {server}\nCore: {}\nOutput: {} | Input: {}\nDefault sink: {} | Default source: {}\nSinks: {}\nSources: {}\nMic level (raw): {mic_raw} | Auto level: {agc} dB | Limiter: {limiter} dB\nMic: {}\nAutopilot: {} | Auto volume: {}",
         env!("CARGO_PKG_VERSION"),
         env("XDG_CURRENT_DESKTOP"),
         env("XDG_SESSION_TYPE"),
