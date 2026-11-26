@@ -43,7 +43,7 @@ async function handle(request, env) {
 
   // counted only for reports that would reach Web3Forms
   const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
-  if (env.RATE_LIMIT && await rateLimited(env.RATE_LIMIT, ip)) {
+  if (env.RATE_LIMIT && await rateLimited(env.RATE_LIMIT, ip, env.WEB3FORMS_KEY)) {
     return jsonResponse({ success: false, message: 'rate-limited' }, 429);
   }
 
@@ -51,7 +51,7 @@ async function handle(request, env) {
     access_key: env.WEB3FORMS_KEY,
     subject,
     from_name: 'Mixpilot App',
-    message,
+    ...sections(message),
     botcheck: ''
   };
   if (email) forwardBody.email = email;
@@ -98,8 +98,31 @@ function jsonResponse(body, status) {
   });
 }
 
-async function rateLimited(kv, ip) {
-  const key = 'rl:' + ip;
+// The app joins its parts with "--- Name ---" headers; Web3Forms shows each field as its own block.
+// Only known names become fields, a header typed into the description stays text.
+const SECTIONS = { 'Error messages': 'Error messages', 'Wish': 'Wish', 'System': 'System', 'Core log (last 60 lines)': 'Core log' };
+
+function sections(message) {
+  const body = message.replace(/\n\nUser-Email: [^\n]*$/, '');
+  // split with a capture group: [text, name, text, name, text, ...]
+  const parts = body.split(/\n\n--- (.+?) ---\n/);
+  const out = { message: parts[0] };
+  for (let i = 1; i < parts.length; i += 2) {
+    const field = SECTIONS[parts[i]];
+    if (field && !(field in out)) out[field] = parts[i + 1];
+    else out.message += '\n\n--- ' + parts[i] + ' ---\n' + parts[i + 1];
+  }
+  return out;
+}
+
+async function ipKey(ip, secret) {
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret || ''), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const mac = new Uint8Array(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(ip)));
+  return 'rl:' + Array.from(mac.slice(0, 16), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function rateLimited(kv, ip, secret) {
+  const key = await ipKey(ip, secret);
   const now = Math.floor(Date.now() / 1000);
   try {
     const raw = await kv.get(key);
