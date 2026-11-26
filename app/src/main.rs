@@ -343,8 +343,8 @@ fn touch(path: PathBuf, last: &std::sync::Mutex<Option<Instant>>) {
     }
 }
 
-/// Live data from the core: meters, apps, events, 20 times a second and so off the main thread. Asking for it makes the core write it at 20 Hz
-/// instead of once a second. `mic_test` keeps the microphone open while the microphone page is visible.
+/// Live data from the core: meters, apps, events. Asked for 20 times a second, so off the main thread; asking
+/// makes the core write it at 20 Hz instead of once a second. `mic_test` keeps the microphone open while the microphone page is visible.
 #[tauri::command(async)]
 fn get_state(mic_test: bool) -> Result<Value, String> {
     static VIEWER: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
@@ -732,10 +732,10 @@ fn xdg_open(url: &str) {
 const BUG_EMAIL: &str = "simonlinuxcraft@pm.me";
 /// The proxy that forwards reports (the Web3Forms key stays on the server). Every package format
 /// sends through it; MIXPILOT_BUG_URL at build time points a fork somewhere else.
-const BUG_PROXY: Option<&str> = Some(match option_env!("MIXPILOT_BUG_URL") {
+const BUG_PROXY: &str = match option_env!("MIXPILOT_BUG_URL") {
     Some(url) => url,
     None => "https://mixpilot-bugreport.mixpilot.workers.dev/submit",
-});
+};
 
 fn package() -> &'static str {
     if std::env::var_os("SNAP").is_some() {
@@ -764,17 +764,21 @@ fn app_info() -> AppInfo {
 /// What a report carries when "Systeminfos anhängen" is on. Nothing personal beyond the device names.
 fn system_info() -> String {
     // inside a snap /etc/os-release is the base (Ubuntu Core), the host's lives under hostfs
-    let os = ["/var/lib/snapd/hostfs/etc/os-release", "/etc/os-release"]
-        .iter()
-        .find_map(|p| {
-            let t = std::fs::read_to_string(p).ok()?;
-            t.lines().find_map(|l| l.strip_prefix("PRETTY_NAME=")).map(|v| v.trim_matches('"').to_string())
-        })
-        .unwrap_or_else(|| "unknown".into());
+    let pretty = |p: &str| {
+        let t = std::fs::read_to_string(p).ok()?;
+        t.lines().find_map(|l| l.strip_prefix("PRETTY_NAME=")).map(|v| v.trim_matches('"').to_string())
+    };
+    // strict confinement denies the host's file, /etc/os-release would only name the snap's base
+    let os = match (pretty("/var/lib/snapd/hostfs/etc/os-release"), std::env::var_os("SNAP").is_some()) {
+        (Some(host), _) => host,
+        (None, true) => format!("host hidden by the snap sandbox (base: {})", pretty("/etc/os-release").unwrap_or_else(|| "unknown".into())),
+        (None, false) => pretty("/etc/os-release").unwrap_or_else(|| "unknown".into()),
+    };
     let kernel = unsafe {
         let mut u: libc::utsname = std::mem::zeroed();
         libc::uname(&mut u);
-        std::ffi::CStr::from_ptr(u.release.as_ptr()).to_string_lossy().into_owned()
+        let s = |c: &[libc::c_char]| std::ffi::CStr::from_ptr(c.as_ptr()).to_string_lossy().into_owned();
+        format!("{} {}", s(&u.release), s(&u.version))
     };
     let env = |k: &str| std::env::var(k).unwrap_or_else(|_| "-".into());
     let package = match package() {
@@ -825,6 +829,10 @@ fn core_log_tail(lines: usize) -> String {
     all[all.len().saturating_sub(lines)..].join("\n")
 }
 
+fn redact_home(text: &str) -> String {
+    ["SNAP_REAL_HOME", "HOME"].iter().filter_map(|k| std::env::var(k).ok()).filter(|h| h.len() > 1).fold(text.to_string(), |t, h| t.replace(h.trim_end_matches('/'), "~"))
+}
+
 #[derive(Serialize)]
 struct BugInfo {
     can_send: bool,
@@ -836,7 +844,7 @@ struct BugInfo {
 // system_info asks pactl, which must never block the main thread (window and tray)
 #[tauri::command]
 async fn bug_info() -> Result<BugInfo, String> {
-    blocking(|| BugInfo { can_send: BUG_PROXY.is_some(), email: BUG_EMAIL.into(), info: system_info(), log: core_log_tail(60) }).await
+    blocking(|| BugInfo { can_send: true, email: BUG_EMAIL.into(), info: redact_home(&system_info()), log: redact_home(&core_log_tail(60)) }).await
 }
 
 #[derive(serde::Deserialize)]
@@ -856,7 +864,7 @@ struct BugReport {
 fn report_text(r: &BugReport) -> String {
     let mut t = r.description.trim().to_string();
     if !r.errors.trim().is_empty() {
-        t += &format!("\n\n--- Error messages ---\n{}", r.errors.trim());
+        t += &format!("\n\n--- Error messages ---\n{}", redact_home(r.errors.trim()));
     }
     if !r.wish.trim().is_empty() {
         t += &format!("\n\n--- Wish ---\n{}", r.wish.trim());
@@ -889,7 +897,6 @@ fn post_bug_report(report: &BugReport) -> Result<(), String> {
     if report.description.trim().len() < 5 && report.wish.trim().len() < 5 {
         return Err("Bitte beschreib kurz, was passiert ist oder was du dir wünschst.".into());
     }
-    let Some(url) = BUG_PROXY else { return Err("no-endpoint".into()) };
     let mut payload = serde_json::json!({
         "subject": format!("Mixpilot Bug Report v{}", env!("CARGO_PKG_VERSION")),
         "from_name": "Mixpilot App",
@@ -900,7 +907,7 @@ fn post_bug_report(report: &BugReport) -> Result<(), String> {
         payload["email"] = Value::String(report.email.trim().into());
     }
     let mut child = Command::new("curl")
-        .args(["-sS", "-m", "20", "-w", "\n%{http_code}", "-X", "POST", "-H", "Content-Type: application/json", "-H", "Accept: application/json", "--data-binary", "@-", url])
+        .args(["-sS", "-m", "20", "-w", "\n%{http_code}", "-X", "POST", "-H", "Content-Type: application/json", "-H", "Accept: application/json", "--data-binary", "@-", BUG_PROXY])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -1433,6 +1440,13 @@ mod tests {
         let long = BugReport { include_log: true, email: "a@b.de".into(), log: (0..400).map(|i| format!("line {i} {}\n", "x".repeat(80))).collect(), ..r };
         let t = report_text(&long);
         assert!(t.encode_utf16().count() <= 20_000 && t.contains("line 399") && !t.contains("line 0 ") && t.ends_with("User-Email: a@b.de"));
+    }
+
+    #[test]
+    fn reports_hide_the_home_folder() {
+        let home = std::env::var("HOME").unwrap();
+        assert_eq!(redact_home(&format!("config {home}/.config/mixpilot/config.json")), "config ~/.config/mixpilot/config.json");
+        assert_eq!(redact_home("no path here"), "no path here");
     }
 
     #[test]
