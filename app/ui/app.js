@@ -1439,6 +1439,27 @@ async function runChecks() {
 // Shown once after an update. `version` stays null until the release that ships it sets it.
 const NEWS = [
   {
+    version: '0.0.9',
+    title: 'Profile und ruhiger Chat',
+    items: [
+      {
+        art: 'mixer',
+        title: 'Ein Profil für jede Lage',
+        text: 'Spiel, Film oder spät am Abend: Speicher deinen Klang unter einem Namen und hol ihn später mit einem Klick zurück. Die Profile findest du im Tab Automatik.',
+      },
+      {
+        art: 'mute',
+        title: 'Weniger Lärm im Chat',
+        text: 'Lüfter und Tastaturen deiner Mitspieler hörst du kaum noch, wenn du im Tab Sound „Chat entrauschen“ einschaltest. Und schaltest du dein Mikrofon per Taste stumm, zeigt dir eine kurze Meldung, ob es aus oder an ist.',
+      },
+      {
+        art: 'error',
+        title: 'Fehler melden mit mehr Privatsphäre',
+        text: 'Ein Fehlerbericht enthält erst mal nur, was du selbst schreibst. Systeminfos und Protokoll hängst du nur an, wenn du willst, und dein Benutzername und deine IP-Adresse bleiben draußen.',
+      },
+    ],
+  },
+  {
     version: '0.0.8',
     title: 'Stabileres Mikrofon, klarere Optik',
     items: [

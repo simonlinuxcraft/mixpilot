@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.0.9 - Profiles and a quieter chat
+
+- Profiles in the Automatik tab save the volumes and mutes, the EQ preset of each channel, ChatMix, bass, auto volume and clearer voices under a name. Up to six
+- Noise suppression for the Chat channel (RNNoise), against the fans and keyboards of the others. Chat plays 10 ms later while it is on
+- Ducking turns the other channels down by 6 to 24 dB, picked in the Ducking rule
+- `mixpilot --toggle-mute`, `--mute`, `--unmute`, `--toggle-autopilot` and `--quit` for keyboard shortcuts and scripts. Without a running app they change the settings file directly
+- The push-to-mute key and these commands show a short desktop notification
+- Pickers open their list in the app's own look, and a mouse click no longer leaves a focus ring
+- When nothing plays for 5 seconds the output pauses, so the device can suspend. The first sound after that is not cut
+- Apps learn how late their sound is heard through Mixpilot, so video players can keep picture and sound together
+- The bug report attaches system info and the core log only when switched on, replaces the home folder with `~`, and names the snap base instead of claiming it as the host system. The report proxy keeps a keyed hash of the IP address for its rate limit instead of the address, and the email shows each part of the report as its own block
+- One wrong value in the settings file drops only that value at start instead of all settings
+- The tray follows mute and Autopilot when they change instead of reading the settings every second
+- Core log lines carry the date and time, and bug reports show what the limiter and the auto level are doing
+- An autostart entry whose program is gone is written again at start
+- The snap no longer fills the system log with denied reads from WebKit's memory monitor
+- Bug reports are sent from every package format
+
 ## 0.0.8 - Steadier microphone, clearer look
 
 - The audio core keeps running when PipeWire removes the microphone stream, for example when a headset turns off. It took PipeWire's answer for a lost connection and restarted, so all sound dropped for a moment, often in the middle of a game. The microphone now opens again on its own
