@@ -46,7 +46,7 @@ h1, h2, h3 { margin: 0; }
 /* own title bar: frameless window, drag anywhere that is not a button */
 /* one row at 100 %; zoomed in, the window buttons wrap into a second row instead of leaving the window */
 .titlebar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-height: 46px; padding: 4px 6px 4px 14px; background: #0f1113; border-bottom: 1px solid var(--line); user-select: none; }
-.titlebar .brand { display: flex; align-items: center; gap: 10px; flex: 1 1 110px; min-width: 0; align-self: stretch; }
+.titlebar .brand { display: flex; align-items: center; gap: 10px; flex: 1 1 200px; min-width: 0; align-self: stretch; }
 .titlebar .name { font-weight: 700; font-size: 15px; letter-spacing: 0.06em; }
 .titlebar .sub { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .win-btns { display: flex; align-items: center; gap: 2px; }
@@ -79,9 +79,8 @@ select.mini { width: auto; min-height: 28px; padding: 0 24px 0 8px; font-size: 1
 option { background: var(--panel2); color: var(--text); }
 .titlebar .pill { margin-right: 8px; padding: 2px 4px 2px 12px; }
 .titlebar .pill .switch { transform: scale(0.85); }
-.titlebar .pill.profile { padding-right: 4px; }
-.titlebar .pill.profile select { max-width: 130px; }
-.titlebar .pill.profile .chip-name { min-height: 28px; width: 130px; padding: 0 10px; font-size: 12px; }
+.rule.profile select { flex: none; max-width: 160px; }
+.rule.profile .chip-name { flex: none; min-height: 28px; padding: 0 10px; font-size: 12px; }
 .pill { display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 14px; border-radius: 22px; background: var(--panel2); border: 1px solid var(--line2); font-weight: 600; font-size: 13px; }
 .led { width: 9px; height: 9px; border-radius: 50%; background: #5a5f67; }
 .led.on { background: var(--acc2); box-shadow: 0 0 8px var(--acc2); }

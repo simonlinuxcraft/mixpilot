@@ -60,7 +60,7 @@ Needs PipeWire with WirePlumber, the default on most current distributions
 - New apps land in the right channel automatically. Move one by hand and Mixpilot remembers it
 - ChatMix: one slider for the balance between game and voice chat
 - Master is your output device's own volume, the same one the volume keys change
-- Profiles in the title bar: save the volumes and mutes, the EQ preset of each channel, ChatMix, bass, auto volume and clearer voices under a name and bring them back with one click
+- Profiles in the Automatik tab: save the volumes and mutes, the EQ preset of each channel, ChatMix, bass, auto volume and clearer voices under a name and bring them back later
 - A chosen output device that disappears falls back to the system default and comes back when it returns
 
 **Sound**

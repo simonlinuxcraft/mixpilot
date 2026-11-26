@@ -15,11 +15,6 @@
       <span class="sub" data-tauri-drag-region>Ton für alles, ohne Studio-Diplom</span>
     </div>
     <span id="core-status" class="core-status" aria-live="polite"></span>
-    <div class="pill profile" title="Ein Profil merkt sich Lautstärken und Stumm, das EQ-Preset je Kanal, ChatMix, Bass, Auto-Lautstärke und Stimmen klarer">
-      <span id="profile-label">Profil</span>
-      <select id="profile" class="mini" aria-labelledby="profile-label"></select>
-      <input id="profile-name" class="chip-name" type="text" maxlength="20" spellcheck="false" placeholder="Name" aria-label="Name für das neue Profil" hidden>
-    </div>
     <div class="pill" title="Autopilot: Apps automatisch einsortieren, Ducking und Nachtmodus. Aus = alles bleibt, wie du es einstellst.">
       <span id="led" class="led"></span>
       <span>Autopilot</span>
@@ -175,6 +170,9 @@
         <div class="card grow" id="rules-card">
           <h2 class="label">REGELN</h2>
           <p class="hint" id="auto-note"></p>
+          <div class="rule profile"><div><h3 class="title small" id="profile-label">Profil</h3><p class="hint">Ein Profil merkt sich Lautstärken und Stumm, das EQ-Preset je Kanal, ChatMix, Bass, Auto-Lautstärke und Stimmen klarer</p></div>
+            <select id="profile" class="mini" aria-labelledby="profile-label"></select>
+            <input id="profile-name" class="chip-name" type="text" maxlength="20" spellcheck="false" placeholder="Name" aria-label="Name für das neue Profil" hidden></div>
           <div class="rule"><div><h3 class="title small">Ducking</h3><p class="hint">Game, Media und Musik
             <select id="duck-db" class="mini" aria-label="Ducking-Stärke"></select> dB leiser, solange im Chat gesprochen wird</p></div>
             <button id="ducking" class="switch" role="switch" aria-checked="true" aria-label="Ducking"><span></span></button></div>
