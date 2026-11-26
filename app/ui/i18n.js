@@ -327,7 +327,7 @@ const EN = {
   'Die letzten 60 Zeilen, hilft bei Abstürzen und Aussetzern': 'The last 60 lines, helps with crashes and dropouts',
   'Protokoll anhängen': 'Attach log',
   'Was genau mitgeschickt wird': 'What exactly is sent',
-  'Der Bericht geht an den Formulardienst Web3Forms und von dort per E-Mail an den Entwickler. Er wird nicht veröffentlicht.': 'The report goes to the form service Web3Forms and from there by email to the developer. It is not published.',
+  'Der Bericht geht über einen Server des Entwicklers bei Cloudflare an den Formulardienst Web3Forms und von dort per E-Mail an den Entwickler. Deine IP-Adresse wird dabei nicht gespeichert, nur ein Prüfwert für eine Stunde gegen Spam. Er wird nicht veröffentlicht.': "The report goes through the developer's server at Cloudflare to the form service Web3Forms and from there by email to the developer. Your IP address is not stored, only a check value for one hour against spam. It is not published.",
   'Danke, der Bericht ist angekommen.': 'Thanks, the report has arrived.',
   'Wenn du eine E-Mail angegeben hast, kann es eine Rückfrage geben.': 'If you entered an email, you may get a follow-up question.',
   'Senden hat nicht geklappt': 'Sending failed',

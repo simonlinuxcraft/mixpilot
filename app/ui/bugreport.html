@@ -35,12 +35,12 @@
       <input type="email" id="email" class="text" placeholder="name@beispiel.de" autocomplete="email">
       <div class="group">
         <div class="rule"><div><span class="title small">Systeminfos anhängen</span><p class="hint">Version, Distribution, Wayland oder X11, PipeWire, gewählte Geräte</p></div>
-          <button type="button" id="info" class="switch" role="switch" aria-checked="true" aria-label="Systeminfos anhängen"><span></span></button></div>
+          <button type="button" id="info" class="switch" role="switch" aria-checked="false" aria-label="Systeminfos anhängen"><span></span></button></div>
         <div class="rule"><div><span class="title small">Protokoll des Audio-Kerns anhängen</span><p class="hint">Die letzten 60 Zeilen, hilft bei Abstürzen und Aussetzern</p></div>
-          <button type="button" id="log" class="switch" role="switch" aria-checked="true" aria-label="Protokoll anhängen"><span></span></button></div>
+          <button type="button" id="log" class="switch" role="switch" aria-checked="false" aria-label="Protokoll anhängen"><span></span></button></div>
       </div>
       <details class="preview"><summary>Was genau mitgeschickt wird</summary><pre id="preview"></pre></details>
-      <p class="hint" id="privacy" hidden>Der Bericht geht an den Formulardienst Web3Forms und von dort per E-Mail an den Entwickler. Er wird nicht veröffentlicht.</p>
+      <p class="hint" id="privacy" hidden>Der Bericht geht über einen Server des Entwicklers bei Cloudflare an den Formulardienst Web3Forms und von dort per E-Mail an den Entwickler. Deine IP-Adresse wird dabei nicht gespeichert, nur ein Prüfwert für eine Stunde gegen Spam. Er wird nicht veröffentlicht.</p>
     </form>
 
     <section id="done" class="status" hidden>
