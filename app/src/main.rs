@@ -1369,7 +1369,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let muted_icon = tauri::include_image!("icons/tray-muted.png");
     let shown = std::sync::Mutex::new((true, false));
     let shown_german = std::sync::Mutex::new(german_in(&cfg));
-    let sync = move |c: &Value| {
+    let apply = std::sync::Arc::new(move |c: &Value| {
         let now = (c.pointer("/auto").and_then(Value::as_bool).unwrap_or(true), c.pointer("/mic/mute").and_then(Value::as_bool).unwrap_or(false));
         let mut shown = shown.lock().unwrap_or_else(|e| e.into_inner());
         if now != *shown {
@@ -1389,9 +1389,19 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             let _ = mute.set_text(if de { "Mikrofon stumm" } else { "Mute microphone" });
             *was = de;
         }
-    };
-    sync(&cfg);
-    let _ = TRAY_SYNC.set(Box::new(sync));
+    });
+    apply(&cfg);
+    let handle = app.clone();
+    let (sent, done) = (std::sync::atomic::AtomicU64::new(0), std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)));
+    let _ = TRAY_SYNC.set(Box::new(move |c: &Value| {
+        let n = sent.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+        let (apply, done, c) = (apply.clone(), done.clone(), c.clone());
+        let _ = handle.run_on_main_thread(move || {
+            if done.fetch_max(n, std::sync::atomic::Ordering::SeqCst) < n {
+                apply(&c);
+            }
+        });
+    }));
     Ok(())
 }
 
