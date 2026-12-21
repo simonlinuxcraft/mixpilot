@@ -44,6 +44,10 @@ sent = [];
 assert.equal((await post({ WEB3FORMS_KEY: 'k', BURST: { limit: async () => ({ success: false }) } }, '8.8.8.2')).status, 429);
 assert.equal(sent.length, 0);
 assert.equal((await post({ WEB3FORMS_KEY: 'k', BURST: { limit: async () => { throw new Error('down'); } } }, '8.8.8.3')).status, 200);
+sent = [];
+await call(JSON.stringify({ subject: 's', message: 'Bug\n\n--- constructor ---\nx', email: 'not an address' }), { 'Content-Type': 'application/json', 'CF-Connecting-IP': '3.3.3.4' });
+assert.deepEqual(Object.keys(sent[0]), ['access_key', 'subject', 'from_name', 'message', 'botcheck']);
+assert.equal((await call('{}', { 'Content-Type': 'application/json', 'Content-Length': '70000' }))[0], 413);
 // KV outage: report still goes through
 const broken = { get: async () => { throw new Error('kv down'); }, put: async () => {} };
 const r = await w.fetch(req('{"subject":"s","message":"m"}'), { WEB3FORMS_KEY: 'k', RATE_LIMIT: broken });

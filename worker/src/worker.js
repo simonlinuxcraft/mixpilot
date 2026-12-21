@@ -27,6 +27,10 @@ async function handle(request, env) {
     return jsonResponse({ success: false, message: 'json only' }, 415);
   }
 
+  if (Number(request.headers.get('Content-Length')) > 65536) {
+    return jsonResponse({ success: false, message: 'too large' }, 413);
+  }
+
   let payload;
   try { payload = await request.json(); }
   catch { return jsonResponse({ success: false, message: 'invalid json' }, 400); }
@@ -39,7 +43,7 @@ async function handle(request, env) {
   if (!subject || !message) {
     return jsonResponse({ success: false, message: 'subject + message required' }, 400);
   }
-  const email = payload.email ? sanitize(payload.email, MAX_EMAIL) : '';
+  const email = [sanitize(payload.email, MAX_EMAIL)].find((e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) || '';
 
   // counted only for reports that would reach Web3Forms
   const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
@@ -114,7 +118,7 @@ function sections(message) {
   const parts = body.split(/\n\n--- (.+?) ---\n/);
   const out = { message: parts[0] };
   for (let i = 1; i < parts.length; i += 2) {
-    const field = SECTIONS[parts[i]];
+    const field = Object.hasOwn(SECTIONS, parts[i]) && SECTIONS[parts[i]];
     if (field && !(field in out)) out[field] = parts[i + 1];
     else out.message += '\n\n--- ' + parts[i] + ' ---\n' + parts[i + 1];
   }
