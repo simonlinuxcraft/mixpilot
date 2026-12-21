@@ -38,7 +38,7 @@ fn dev_core(exe_dir: &std::path::Path) -> Option<PathBuf> {
 fn core_binary() -> Option<PathBuf> {
     let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
     [
-        std::env::var_os("MIXPILOT_CORE").map(PathBuf::from),
+        cfg!(debug_assertions).then(|| std::env::var_os("MIXPILOT_CORE").map(PathBuf::from)).flatten(),
         Some(exe_dir.join("mixpilot-core")),
         // before /usr/lib: an installed core of another version would be replaced on every window open
         dev_core(&exe_dir),
@@ -294,8 +294,9 @@ fn write_config(cfg: &Value) -> Result<(), String> {
 /// last saw them in the PipeWire registry. Empty until a core has run.
 #[tauri::command(async)]
 fn list_devices() -> Value {
-    std::fs::read(runtime_dir().join("mixpilot").join("state.json"))
-        .ok()
+    core_running()
+        .then(|| std::fs::read(runtime_dir().join("mixpilot").join("state.json")).ok())
+        .flatten()
         .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
         .and_then(|mut s| s.get_mut("devices").map(Value::take))
         .unwrap_or_else(|| serde_json::json!({ "sinks": [], "sources": [], "default_sink": "", "default_source": "", "duplicate": false }))
@@ -590,7 +591,7 @@ fn watch_master() {
             // the kernel ends it with this thread, which lives as long as the app
             unsafe {
                 cmd.pre_exec(|| {
-                    libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
+                    libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
                     Ok(())
                 });
             }
@@ -1094,13 +1095,19 @@ fn listen(app: AppHandle) {
     let path = ipc_socket();
     let _ = std::fs::create_dir_all(path.parent().unwrap_or(&path));
     let _ = std::fs::remove_file(&path);
-    let Ok(listener) = UnixListener::bind(&path) else { return };
+    let listener = match UnixListener::bind(&path) {
+        Ok(l) => l,
+        Err(e) => {
+            eprintln!("mixpilot: socket {}: {e}", path.display());
+            return;
+        }
+    };
     std::thread::spawn(move || {
         for mut stream in listener.incoming().flatten() {
             let mut msg = String::new();
             // a client that never closes must not block every later start
             let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
-            let _ = stream.read_to_string(&mut msg);
+            let _ = Read::take(&mut stream, 64).read_to_string(&mut msg);
             let a = app.clone();
             match msg.as_str() {
                 "show" => {
@@ -1453,7 +1460,10 @@ fn main() {
                 waited += 1;
                 std::thread::sleep(Duration::from_millis(100));
             }
-            Ok(None) => return,
+            Ok(None) => {
+                eprintln!("mixpilot: already running but not answering");
+                return;
+            }
             Err(e) => {
                 eprintln!("mixpilot: app lock: {e}");
                 break None;
