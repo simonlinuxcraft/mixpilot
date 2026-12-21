@@ -14,8 +14,6 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="License: GPL-3.0"></a>
-  <img src="https://img.shields.io/badge/audio-PipeWire-4fa8ff" alt="PipeWire">
-  <img src="https://img.shields.io/badge/built_with-Rust_%2B_Tauri-ffc870" alt="Built with Rust and Tauri">
 </p>
 
 <p align="center">

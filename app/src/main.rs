@@ -111,13 +111,18 @@ fn core_pid() -> Option<i32> {
 // ensure_core runs off the main thread and the watchdog has its own; two starts at once would race
 // for the log and the lock. Quitting holds it too, so no start slips in after the core was stopped.
 static STARTING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn lock<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 static QUITTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// The tray icon exists; whether a host shows it is a separate question (tray_available).
 static TRAY_BUILT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Starts the audio core detached, so it keeps running after the window is closed.
 fn start_core() -> Result<(), String> {
-    let _start = STARTING.lock().unwrap_or_else(|e| e.into_inner());
+    let _start = lock(&STARTING);
     if QUITTING.load(std::sync::atomic::Ordering::Relaxed) {
         return Ok(());
     }
@@ -220,7 +225,7 @@ static CONFIG_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Read-modify-write for the tray menu toggles and the push-to-mute key.
 fn update_config(f: impl FnOnce(&mut Value)) -> Result<(), String> {
-    let _lock = CONFIG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _lock = lock(&CONFIG_LOCK);
     let mut cfg = get_config()?;
     f(&mut cfg);
     write_config(&cfg)?;
@@ -242,7 +247,7 @@ fn set_config(mut cfg: Value) -> Result<(), String> {
     if !cfg.is_object() {
         return Err("config must be a JSON object".into());
     }
-    let _lock = CONFIG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _lock = lock(&CONFIG_LOCK);
     keep_from_disk(&mut cfg, get_config().ok().as_ref());
     write_config(&cfg)?;
     if let Some(sync) = TRAY_SYNC.get() {
@@ -341,7 +346,7 @@ fn private_dir(path: &std::path::Path, uid: u32) -> bool {
 
 /// Touches a file the core watches, at most once a second; it counts a touch for 3 s.
 fn touch(path: PathBuf, last: &std::sync::Mutex<Option<Instant>>) {
-    let mut last = last.lock().unwrap_or_else(|e| e.into_inner());
+    let mut last = lock(last);
     if last.is_none_or(|t| t.elapsed() >= Duration::from_secs(1)) {
         *last = Some(Instant::now());
         let _ = std::fs::write(path, b"");
@@ -555,7 +560,7 @@ fn output_within(cmd: &mut Command, limit: Duration) -> std::io::Result<std::pro
 static PACTL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn pactl(args: &[&str]) -> Result<String, String> {
-    let _serial = PACTL.lock().unwrap_or_else(|e| e.into_inner());
+    let _serial = lock(&PACTL);
     let out = output_within(Command::new("pactl").args(args).env("LC_ALL", "C"), CMD_LIMIT).map_err(|e| format!("pactl: {e}"))?;
     if !out.status.success() {
         return Err(String::from_utf8_lossy(&out.stderr).trim().to_string());
@@ -626,7 +631,7 @@ fn get_master() -> Result<Master, String> {
     let seen = CHANGES.load(std::sync::atomic::Ordering::SeqCst);
     // read again after 5 s anyway: an event can get lost while subscribe is still connecting
     if SUBSCRIBED.load(std::sync::atomic::Ordering::SeqCst)
-        && let Some((s, m, at_change, at)) = &*MASTER.lock().unwrap_or_else(|e| e.into_inner())
+        && let Some((s, m, at_change, at)) = &*lock(&MASTER)
         && *s == sink
         && *at_change == seen
         && at.elapsed() < Duration::from_secs(5)
@@ -638,7 +643,7 @@ fn get_master() -> Result<Master, String> {
     let top = channel_volumes(&vol).into_iter().max().ok_or("unknown volume format")?;
     let volume = ((top * 100 + NORM / 2) / NORM) as u32;
     let mute = pactl(&["get-sink-mute", &sink])?.contains("yes");
-    *MASTER.lock().unwrap_or_else(|e| e.into_inner()) = Some((sink, Master { volume, mute }, seen, Instant::now()));
+    *lock(&MASTER) = Some((sink, Master { volume, mute }, seen, Instant::now()));
     Ok(Master { volume, mute })
 }
 
@@ -670,7 +675,7 @@ fn set_master(volume: u32) -> Result<(), String> {
     // a left/right balance set in the system survives the fader; at 0 % every channel is 0, so the
     // last one seen above 0 is kept for the way back up
     let now = pactl(&["get-sink-volume", &sink]).map(|o| channel_volumes(&o)).unwrap_or_default();
-    let mut balance = BALANCE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut balance = lock(&BALANCE);
     if now.iter().any(|&c| c > 0) {
         balance.clone_from(&now);
     }
@@ -1176,7 +1181,7 @@ fn tray_available() -> bool {
 #[tauri::command(async)]
 fn quit_app(app: AppHandle) {
     {
-        let _start = STARTING.lock().unwrap_or_else(|e| e.into_inner());
+        let _start = lock(&STARTING);
         QUITTING.store(true, std::sync::atomic::Ordering::Relaxed);
         stop_core();
     }
@@ -1229,7 +1234,7 @@ fn notify_mute(muted: bool) {
 }
 
 /// ChatMix from a key or a command, in steps of 10. Negative is more Game.
-// ponytail: an open window takes the new value over within a second (pollConfig); a save from it
+// An open window takes the new value over within a second (pollConfig); a save from it
 // in that second wins. Route ChatMix through its own command like `set_auto` if that ever bites.
 fn step_chatmix(by: f64) -> Result<(), String> {
     update_config(|c| c["chatmix"] = serde_json::json!((c["chatmix"].as_f64().unwrap_or(0.0) + by).clamp(-100.0, 100.0)))
@@ -1274,7 +1279,7 @@ fn pick_file(app: &AppHandle, save: bool) -> Option<PathBuf> {
 
 /// Replaces the whole settings file, for import and reset.
 fn replace_config(cfg: &Value) -> Result<(), String> {
-    let _lock = CONFIG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _lock = lock(&CONFIG_LOCK);
     write_config(cfg)?;
     if let Some(sync) = TRAY_SYNC.get() {
         sync(cfg);
@@ -1404,7 +1409,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let shown_german = std::sync::Mutex::new(german_in(&cfg));
     let apply = std::sync::Arc::new(move |c: &Value| {
         let now = (c.pointer("/auto").and_then(Value::as_bool).unwrap_or(true), c.pointer("/mic/mute").and_then(Value::as_bool).unwrap_or(false));
-        let mut shown = shown.lock().unwrap_or_else(|e| e.into_inner());
+        let mut shown = lock(&shown);
         if now != *shown {
             let _ = auto.set_checked(now.0);
             let _ = mute.set_checked(now.1);
@@ -1414,7 +1419,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
             *shown = now;
         }
         let de = german_in(c);
-        let mut was = shown_german.lock().unwrap_or_else(|e| e.into_inner());
+        let mut was = lock(&shown_german);
         if de != *was {
             for (item, german, english) in &texts {
                 let _ = item.set_text(if de { *german } else { *english });
