@@ -81,12 +81,17 @@ if (win) {
   win.onResized(square);
 }
 $('back').addEventListener('click', () => { show('form'); $('desc').focus(); });
-$('mail').addEventListener('click', () => invoke('mail_bug_report', { report: report() }));
+const mail = () => invoke('mail_bug_report', { report: report() }).catch((e) => {
+  $('fail-text').textContent = String(e);
+  $('mail-addr').textContent = info.email;
+  show('fail');
+});
+$('mail').addEventListener('click', mail);
 
 $('send').addEventListener('click', async () => {
   // without an endpoint built in, the mail program is the way
   if (!info.can_send) {
-    invoke('mail_bug_report', { report: report() });
+    mail();
     return;
   }
   $('send').disabled = true;
@@ -95,7 +100,7 @@ $('send').addEventListener('click', async () => {
     await invoke('send_bug_report', { report: report() });
     show('done');
   } catch (e) {
-    $('fail-text').textContent = t('Grund: {0}. Du kannst den Bericht stattdessen per E-Mail schicken, er ist schon ausgefüllt.', t(PROXY_REASONS[e] ?? String(e)).replace(/\.$/, ''));
+    $('fail-text').textContent = t('Grund: {0}. Du kannst den Bericht stattdessen per E-Mail schicken, er ist schon ausgefüllt.', t(Object.hasOwn(PROXY_REASONS, e) ? PROXY_REASONS[e] : String(e)).replace(/\.$/, ''));
     $('mail-addr').textContent = info.email;
     show('fail');
   } finally {

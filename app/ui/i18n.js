@@ -478,7 +478,7 @@ const SAME = new Set(['MIXPILOT', 'Mixpilot', 'Autopilot', 'Mixer', 'Sound', 'Ga
 function t(s, ...args) {
   let r = s;
   if (LANG !== 'de') {
-    if (s in EN) r = EN[s];
+    if (Object.hasOwn(EN, s)) r = EN[s];
     else if (!SAME.has(s)) window.__missing.add(s);
   }
   return r.replace(/\{(\d)\}/g, (_, i) => args[i] ?? '');

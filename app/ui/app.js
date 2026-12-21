@@ -250,6 +250,7 @@ function defaults(c) {
   // no prototype, as for the presets: a profile named "toString" is a plain key
   c.profiles = Object.assign(Object.create(null), c.profiles && typeof c.profiles === 'object' && !Array.isArray(c.profiles) ? c.profiles : {});
   if (!(c.profile in c.profiles)) c.profile = '';
+  c.mic_devices = Object.assign(Object.create(null), c.mic_devices);
   // no prototype: a preset named "__proto__" or "toString" is a plain key, never an inherited one
   c.eq_presets = Object.assign(Object.create(null), curves(c.eq_presets));
   c.eq_edits = Object.fromEntries(Object.entries(curves(c.eq_edits)).filter(([k]) => isBuiltIn(k)));
@@ -399,7 +400,6 @@ let levelSetAt = 0;
 const mic = () => (micDev && cfg.mic_devices?.[micDev]) || cfg.mic;
 function setMic(k, v) {
   if (micDev) {
-    cfg.mic_devices ??= {};
     cfg.mic_devices[micDev] ??= Object.fromEntries(['noise', 'deess', 'voice', 'agc', 'gate'].map((x) => [x, cfg.mic[x]]));
     cfg.mic_devices[micDev][k] = v;
   } else if (k !== 'level') cfg.mic[k] = v;
