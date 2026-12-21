@@ -839,7 +839,33 @@ fn core_log_tail(lines: usize) -> String {
 }
 
 fn redact_home(text: &str) -> String {
-    ["SNAP_REAL_HOME", "HOME"].iter().filter_map(|k| std::env::var(k).ok()).filter(|h| h.len() > 1).fold(text.to_string(), |t, h| t.replace(h.trim_end_matches('/'), "~"))
+    let t = ["SNAP_REAL_HOME", "HOME"].iter().filter_map(|k| std::env::var(k).ok()).filter(|h| h.len() > 1).fold(text.to_string(), |t, h| t.replace(h.trim_end_matches('/'), "~"));
+    let t = std::env::var("USER").ok().filter(|u| u.len() > 1).map_or(t.clone(), |u| t.replace(&format!("/{u}/"), "/~/"));
+    mask_mac(&t)
+}
+
+fn mask_mac(text: &str) -> String {
+    let b = text.as_bytes();
+    let is_mac = |i: usize| {
+        b.len() >= i + 17
+            && (0..17).all(|k| if k % 3 == 2 { b[i + k] == b[i + 2] && matches!(b[i + k], b'_' | b':' | b'-') } else { b[i + k].is_ascii_hexdigit() })
+            && !(i > 0 && b[i - 1].is_ascii_hexdigit())
+            && !b.get(i + 17).is_some_and(u8::is_ascii_hexdigit)
+    };
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    while i < b.len() {
+        if is_mac(i) {
+            let sep = b[i + 2] as char;
+            out += &["XX"; 6].join(&sep.to_string());
+            i += 17;
+        } else {
+            let n = text[i..].chars().next().map_or(1, char::len_utf8);
+            out += &text[i..i + n];
+            i += n;
+        }
+    }
+    out
 }
 
 #[derive(Serialize)]
@@ -916,7 +942,7 @@ fn post_bug_report(report: &BugReport) -> Result<(), String> {
         payload["email"] = Value::String(report.email.trim().into());
     }
     let mut child = Command::new("curl")
-        .args(["-sS", "-m", "20", "-w", "\n%{http_code}", "-X", "POST", "-H", "Content-Type: application/json", "-H", "Accept: application/json", "--data-binary", "@-", BUG_PROXY])
+        .args(["-q", "-sS", "-m", "20", "-w", "\n%{http_code}", "-X", "POST", "-H", "Content-Type: application/json", "-H", "Accept: application/json", "--data-binary", "@-", BUG_PROXY])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -1599,6 +1625,8 @@ mod tests {
         let home = std::env::var("HOME").unwrap();
         assert_eq!(redact_home(&format!("config {home}/.config/mixpilot/config.json")), "config ~/.config/mixpilot/config.json");
         assert_eq!(redact_home("no path here"), "no path here");
+        assert_eq!(mask_mac("bluez_output.AA_BB_CC_dd_ee_0F.1, 00:11:22:33:44:55 ü"), "bluez_output.XX_XX_XX_XX_XX_XX.1, XX:XX:XX:XX:XX:XX ü");
+        assert_eq!(mask_mac("usb-0d8c_0014-00 12:34:56 AA_BB-CC_DD_EE_FF"), "usb-0d8c_0014-00 12:34:56 AA_BB-CC_DD_EE_FF");
     }
 
     #[test]
