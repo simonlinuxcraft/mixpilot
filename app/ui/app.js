@@ -1227,9 +1227,10 @@ const profileChanged = () => {
 };
 
 function applyProfile(name) {
-  const p = cfg.profiles[name];
-  for (const [id] of CHANNELS) Object.assign(cfg[id], p[id]);
-  for (const k of PROFILE_KEYS) if (k in p) cfg[k] = p[k];
+  const p = Object(cfg.profiles[name]);
+  const take = (to, from, keys) => { for (const k of keys) if (typeof Object(from)[k] === typeof to[k]) to[k] = from[k]; };
+  for (const [id] of CHANNELS) take(cfg[id], p[id], ['volume', 'mute', 'eq']);
+  take(cfg, p, PROFILE_KEYS);
   cfg.profile = name;
 }
 
