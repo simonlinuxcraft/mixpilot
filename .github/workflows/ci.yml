@@ -1,5 +1,9 @@
 name: CI
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: '17 5 * * 1'
 
 jobs:
   check:
@@ -20,3 +24,10 @@ jobs:
         run: cargo clippy --locked --all-targets -- -D warnings && cargo test --locked
       - name: UI and worker
         run: for f in app/ui/*.js; do node --check "$f"; done && node worker/test.mjs && node app/check.mjs
+
+  audit:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo install cargo-audit --locked --version 0.23.0
+      - run: cargo audit --file core/Cargo.lock && cargo audit --file app/Cargo.lock
