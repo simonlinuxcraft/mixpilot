@@ -5,7 +5,7 @@ const MAX_SUBJECT = 300;
 const MAX_MESSAGE = 20000;
 const MAX_EMAIL = 200;
 const RATE_LIMIT_PER_HOUR = 5;
-const RATE_WINDOW_SECONDS = 3600;
+const RATE_LIMIT_PER_DAY = 30;
 
 export default {
   async fetch(request, env) {
@@ -43,7 +43,13 @@ async function handle(request, env) {
 
   // counted only for reports that would reach Web3Forms
   const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
-  if (env.RATE_LIMIT && await rateLimited(env.RATE_LIMIT, ip, env.WEB3FORMS_KEY)) {
+  if (env.BURST && !(await env.BURST.limit({ key: 'all' }).catch(() => ({ success: true }))).success) {
+    return jsonResponse({ success: false, message: 'rate-limited' }, 429);
+  }
+  if (env.RATE_LIMIT && (
+    await rateLimited(env.RATE_LIMIT, await ipKey(ip, env.WEB3FORMS_KEY), RATE_LIMIT_PER_HOUR, 3600) ||
+    await rateLimited(env.RATE_LIMIT, 'rl:all', RATE_LIMIT_PER_DAY, 86400)
+  )) {
     return jsonResponse({ success: false, message: 'rate-limited' }, 429);
   }
 
@@ -121,8 +127,7 @@ async function ipKey(ip, secret) {
   return 'rl:' + Array.from(mac.slice(0, 16), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-async function rateLimited(kv, ip, secret) {
-  const key = await ipKey(ip, secret);
+async function rateLimited(kv, key, max, window) {
   const now = Math.floor(Date.now() / 1000);
   try {
     const raw = await kv.get(key);
@@ -131,14 +136,14 @@ async function rateLimited(kv, ip, secret) {
     if (raw) {
       try {
         const obj = JSON.parse(raw);
-        if (typeof obj.windowStart === 'number' && now - obj.windowStart < RATE_WINDOW_SECONDS) {
+        if (typeof obj.windowStart === 'number' && now - obj.windowStart < window) {
           count = obj.count || 0;
           windowStart = obj.windowStart;
         }
       } catch {}
     }
-    if (count >= RATE_LIMIT_PER_HOUR) return true;
-    await kv.put(key, JSON.stringify({ count: count + 1, windowStart }), { expirationTtl: RATE_WINDOW_SECONDS });
+    if (count >= max) return true;
+    await kv.put(key, JSON.stringify({ count: count + 1, windowStart }), { expirationTtl: window });
     return false;
   } catch (e) {
     // a KV outage must not swallow bug reports

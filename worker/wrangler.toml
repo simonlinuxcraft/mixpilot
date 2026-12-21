@@ -10,5 +10,13 @@ compatibility_date = "2025-01-01"
 binding = "RATE_LIMIT"
 id = "75f00d1d021f48299dde13b7de05a8bd"
 
+[[ratelimits]]
+name = "BURST"
+namespace_id = "1001"
+
+  [ratelimits.simple]
+  limit = 5
+  period = 60
+
 [observability]
 enabled = true
