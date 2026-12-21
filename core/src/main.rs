@@ -48,9 +48,16 @@ const FRAME: usize = DenoiseState::FRAME_SIZE;
 /// main loop tick; config polling, level snapshots and reconnects all run on it
 const TICK_MS: u64 = 50;
 const RETRY_TICKS: u32 = 40;
+const CLIP: f32 = 0.99;
+const INPUT_FLOOR: u32 = 30;
+const VAD_HOLD: u32 = 15;
+const CLIP_TICKS: usize = 3;
+const CLIP_WINDOW: u64 = 3000 / TICK_MS;
+const RAISE_AFTER: u64 = 60_000 / TICK_MS;
+const QUIET_PEAK: f32 = 0.5;
 const CONNECT_FLAGS: StreamFlags = StreamFlags::AUTOCONNECT.union(StreamFlags::MAP_BUFFERS).union(StreamFlags::RT_PROCESS);
 /// Bumped whenever the app needs something new from the core; must match STATE_PROTO in the app.
-const STATE_PROTO: u32 = 6;
+const STATE_PROTO: u32 = 9;
 /// mix channels, see config::CHANNELS
 const N: usize = CHANNELS.len();
 
@@ -69,6 +76,8 @@ struct Params {
     /// gain of the ducked channels while someone talks in Chat, 1.0 = ducking off
     duck: AtomicU32,
     chat_denoise: AtomicBool,
+    /// a window is showing the meters: only then the spectrum is worked out
+    viewer: AtomicBool,
     mic_gain: AtomicU32,
     mic_noise: AtomicU32,
     mic_agc: AtomicBool,
@@ -80,6 +89,11 @@ struct Params {
     mic_block: AtomicUsize,
     /// set before the microphone connects, so the new session starts at the current gain
     mic_fresh: AtomicBool,
+    mic_peak: AtomicU32,
+    mic_level: AtomicU32,
+    mic_level_gen: AtomicU32,
+    mic_dev: Mutex<String>,
+    mic_diag: [AtomicU32; 3],
 }
 
 fn put(a: &AtomicU32, v: f32) {
@@ -97,15 +111,16 @@ impl Params {
         let bass_db = if night { 0.0 } else { day_bass };
         // headroom from the day bass, or night mode would make everything but the bass louder
         let after_sum = [Biquad::low_shelf(BASS_FREQ, day_bass), if cfg.clarity { clarity() } else { Biquad::identity() }];
+        let preamp = 10f32.powf(sanitize(cfg.preamp).clamp(-12.0, 6.0) / 20.0);
         for (i, ch) in cfg.channels().iter().enumerate() {
             let mix = match i {
                 0 => game,
                 1 => chat,
                 _ => 1.0,
             };
-            let curve = cfg.curve(&ch.eq).map(|g| if g.is_finite() { g.clamp(-12.0, 12.0) } else { 0.0 });
+            let curve = if cfg.eq_on { cfg.curve(&ch.eq).map(|g| if g.is_finite() { g.clamp(-12.0, 12.0) } else { 0.0 }) } else { [0.0; 10] };
             let chain: Vec<Biquad> = curve.iter().zip(dsp::EQ_FREQS).filter(|(g, _)| **g != 0.0).map(|(g, f)| Biquad::peaking(f, *g, 1.4)).chain(after_sum).collect();
-            put(&self.gain[i], if ch.mute { 0.0 } else { dsp::fader_to_gain(ch.volume) * mix * dsp::headroom(&chain) });
+            put(&self.gain[i], if ch.mute { 0.0 } else { dsp::fader_to_gain(ch.volume) * mix * preamp * dsp::headroom(&chain) });
             for (a, g) in self.ch_eq[i].iter().zip(curve) {
                 put(a, g);
             }
@@ -119,13 +134,15 @@ impl Params {
         self.chat_denoise.store(cfg.chat_denoise, Relaxed);
         let duck_db = if cfg.ducking && cfg.auto { sanitize(cfg.duck_db).clamp(3.0, 24.0) } else { 0.0 };
         put(&self.duck, 10f32.powf(-duck_db / 20.0));
-        put(&self.mic_gain, if cfg.mic.mute { 0.0 } else { dsp::mic_gain(cfg.mic.gain) });
-        self.mic_noise.store(index_of(&["off", "normal", "strong"], &cfg.mic.noise), Relaxed);
-        self.mic_agc.store(cfg.mic.agc, Relaxed);
-        self.mic_gate.store(cfg.mic.gate, Relaxed);
-        self.mic_voice.store(index_of(&dsp::VOICE_PRESETS, &cfg.mic.voice), Relaxed);
-        self.mic_deess.store(index_of(&["off", "normal", "strong"], &cfg.mic.deess), Relaxed);
-        self.monitor.store(cfg.mic.monitor, Relaxed);
+        let mic = cfg.mic_for(&lock(&self.mic_dev));
+        put(&self.mic_gain, if mic.mute { 0.0 } else { 1.0 });
+        self.mic_level.store(mic.level.map_or(u32::MAX, |v| v.min(100)), Relaxed);
+        self.mic_noise.store(index_of(&["off", "normal", "strong"], &mic.noise), Relaxed);
+        self.mic_agc.store(mic.agc, Relaxed);
+        self.mic_gate.store(mic.gate, Relaxed);
+        self.mic_voice.store(index_of(&dsp::VOICE_PRESETS, if mic.voice == "broadcast" { "podcast" } else { &mic.voice }), Relaxed);
+        self.mic_deess.store(index_of(&["off", "normal", "strong"], &mic.deess), Relaxed);
+        self.monitor.store(mic.monitor, Relaxed);
     }
 }
 
@@ -140,8 +157,17 @@ const LV_MIC_RAW: usize = 2 * N + 4;
 /// report then shows a limiter that works all the time or a microphone turned up to its end.
 const LV_LIMIT: usize = 2 * N + 5;
 const LV_MIC_AGC: usize = 2 * N + 6;
-#[derive(Default)]
-struct Levels([AtomicU32; 2 * N + 7]);
+/// 1 - gain of the ducked channels, so the strongest ducking of a tick wins like a peak does
+const LV_DUCK: usize = 2 * N + 7;
+const LV_SPEC: usize = 2 * N + 8;
+const LV_LEN: usize = LV_SPEC + dsp::SPEC_BANDS;
+struct Levels([AtomicU32; LV_LEN]);
+
+impl Default for Levels {
+    fn default() -> Self {
+        Self([const { AtomicU32::new(0) }; LV_LEN])
+    }
+}
 
 /// Output cycles per channel that found a block only partly written: the sink ran after the output.
 /// PipeWire does not see these, pw-top shows no error for them.
@@ -162,7 +188,7 @@ impl Levels {
             self.0[i].fetch_max(v.abs().to_bits(), Relaxed);
         }
     }
-    fn take(&self) -> [f32; 2 * N + 7] {
+    fn take(&self) -> [f32; LV_LEN] {
         std::array::from_fn(|i| f32::from_bits(self.0[i].swap(0, Relaxed)))
     }
 }
@@ -285,6 +311,7 @@ struct Mix {
     ducker: Ducker,
     ch_eq: [[Eq10; 2]; N],
     bass: [Biquad; 2],
+    spec: dsp::Spectrum,
     bass_db: f32,
     bass_head: f32,
     clarity: [Biquad; 2],
@@ -349,6 +376,7 @@ impl Mix {
             ducker: Ducker::new(),
             ch_eq: Default::default(),
             bass: [Biquad::low_shelf(BASS_FREQ, 0.0); 2],
+            spec: dsp::Spectrum::new(),
             bass_db: 0.0,
             bass_head: 0.0,
             clarity: [clarity(); 2],
@@ -417,8 +445,9 @@ struct MicDsp {
     gain: Smooth,
     vad: Smooth,
     /// gain, noise mode, gate and AGC switch the AGC's noise floor was learned with
-    agc_seen: (u32, u32, bool, bool),
+    agc_seen: (u32, u32, bool, bool, u32),
     noise_was: bool,
+    vad_held: u32,
     /// frames still muted after a new session: RNNoise's first output carries the last one's voice
     quiet: u32,
 }
@@ -440,8 +469,9 @@ impl MicDsp {
             limiter: Self::limiter(),
             gain: Smooth::new(1.0, 20.0),
             vad: Smooth::new(1.0, 60.0),
-            agc_seen: (0, 0, false, false),
+            agc_seen: (0, 0, false, false, 0),
             noise_was: false,
+            vad_held: 0,
             quiet: 0,
         }
     }
@@ -464,6 +494,7 @@ impl MicDsp {
                 (Some(n), Some(old)) => Some(n.follow(old)),
                 (n, _) => n,
             };
+            self.agc.makeup_db = self.comp.as_ref().map_or(0.0, |c| c.makeup());
         }
         let d = p.mic_deess.load(Relaxed);
         if d != self.deess_idx {
@@ -480,6 +511,7 @@ impl MicDsp {
             self.filled = 0;
             self.voice = dsp::voice_preset(self.voice_idx);
             self.comp = dsp::voice_comp(self.voice_idx);
+            self.agc.makeup_db = self.comp.as_ref().map_or(0.0, |c| c.makeup());
             self.deess = DeEsser::new(self.deess_idx);
             self.limiter = Self::limiter();
             self.quiet = 2;
@@ -487,7 +519,7 @@ impl MicDsp {
         }
         let (gate_on, agc_on) = (p.mic_gate.load(Relaxed), p.mic_agc.load(Relaxed));
         // each of these moves the noise floor in front of the AGC by up to 30 dB at once
-        let seen = (target.to_bits(), noise, gate_on, agc_on);
+        let seen = (target.to_bits(), noise, gate_on, agc_on, p.mic_level_gen.load(Relaxed));
         if seen != self.agc_seen {
             self.agc_seen = seen;
             self.agc.restart();
@@ -504,6 +536,7 @@ impl MicDsp {
             self.filled = 0;
             // RNNoise always runs while the microphone is open, so switching modes is instant and
             // never starts from a stale internal state. It works on 16-bit scale.
+            let input = self.inbuf.iter().map(|x| x * x).sum::<f32>() / FRAME as f32;
             let mut scaled = self.inbuf;
             for s in &mut scaled {
                 *s *= 32768.0;
@@ -521,8 +554,10 @@ impl MicDsp {
             if !on {
                 vad = 1.0;
             }
+            let speech = vad >= 0.5;
             // "strong" also ducks everything RNNoise does not classify as voice
-            let vad_target = if noise == 2 && vad < 0.6 { 0.1 } else { 1.0 };
+            self.vad_held = if vad >= 0.5 { VAD_HOLD } else { self.vad_held.saturating_sub(1) };
+            let vad_target = if noise == 2 && self.vad_held == 0 { 0.1 } else { 1.0 };
             let (mut power, mut before) = (0.0, 0.0);
             for s in &mut self.frame_out {
                 let mut y = run5(&mut self.voice, sanitize(*s));
@@ -537,7 +572,7 @@ impl MicDsp {
             // the voice from what the gate let through, so typing it shut out never turns it up;
             // the noise floor from before the gate
             if agc_on {
-                self.agc.frame(power / FRAME as f32, before / FRAME as f32);
+                self.agc.frame(power / FRAME as f32, before / FRAME as f32, if speech || self.gain.value != target { 0.0 } else { input });
             }
             for i in 0..FRAME {
                 let mut y = self.frame_out[i];
@@ -736,6 +771,119 @@ type Events = Rc<RefCell<VecDeque<(String, &'static str, Vec<String>)>>>;
 
 /// pw_stream_connect keeps a given target id as the stream property node.target for every later
 /// connect, so after one pinned device "system default" would never apply again. Call while disconnected.
+#[derive(Default)]
+struct ClipGuard {
+    clips: VecDeque<u64>,
+    loud: u64,
+    next: u64,
+    steps: u32,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Step {
+    Lower,
+    Raise,
+}
+
+impl ClipGuard {
+    fn tick(&mut self, tick: u64, peak: f32, free: bool) -> Option<Step> {
+        if peak >= QUIET_PEAK {
+            self.loud = tick;
+        }
+        if peak >= CLIP {
+            self.clips.push_back(tick);
+        }
+        while self.clips.front().is_some_and(|&t| t + CLIP_WINDOW <= tick) {
+            self.clips.pop_front();
+        }
+        if !free || tick < self.next {
+            return None;
+        }
+        if self.clips.len() >= CLIP_TICKS {
+            self.clips.clear();
+            self.next = tick + 1000 / TICK_MS;
+            return Some(Step::Lower);
+        }
+        if self.steps > 0 && tick >= self.loud + RAISE_AFTER {
+            self.steps -= 1;
+            self.loud = tick;
+            return Some(Step::Raise);
+        }
+        None
+    }
+}
+
+fn pactl(args: &[&str]) -> Option<String> {
+    std::process::Command::new("pactl")
+        .args(args)
+        .env("LC_ALL", "C")
+        .output()
+        .inspect_err(|e| log!("pactl: {e}"))
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+}
+
+fn crash_text(what: &str, trace: &str) -> String {
+    let t = config::local_tm();
+    let head = format!("mixpilot-core {} {:04}-{:02}-{:02} {:02}:{:02}:{:02}\n{what}\n", env!("CARGO_PKG_VERSION"), t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec);
+    head + &trace.lines().take(40).collect::<Vec<_>>().join("\n") + "\n"
+}
+
+fn crash_file() -> std::path::PathBuf {
+    let home = std::env::var_os("XDG_STATE_HOME").map(std::path::PathBuf::from);
+    home.unwrap_or_else(|| std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/state")).join("mixpilot/crash.log")
+}
+
+fn watch_sources(changed: Arc<AtomicBool>) {
+    std::thread::spawn(move || {
+        let mut delay = Duration::from_secs(1);
+        loop {
+            let started = std::time::Instant::now();
+            let mut cmd = std::process::Command::new("pactl");
+            cmd.arg("subscribe").env("LC_ALL", "C").stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
+            unsafe {
+                std::os::unix::process::CommandExt::pre_exec(&mut cmd, || {
+                    libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
+                    Ok(())
+                });
+            }
+            if let Ok(mut child) = cmd.spawn() {
+                if let Some(out) = child.stdout.take() {
+                    changed.store(true, Relaxed);
+                    for line in std::io::BufRead::lines(std::io::BufReader::new(out)).map_while(Result::ok) {
+                        if line.contains(" on source #") {
+                            changed.store(true, Relaxed);
+                        }
+                    }
+                }
+                let _ = child.wait();
+            }
+            if started.elapsed() > Duration::from_secs(60) {
+                delay = Duration::from_secs(1);
+            }
+            std::thread::sleep(delay);
+            delay = (delay * 2).min(Duration::from_secs(60));
+        }
+    });
+}
+
+fn input_volume(name: &str) -> Option<u32> {
+    volume_percent(&pactl(&["get-source-volume", name])?)
+}
+
+fn change_input(name: &str, step: Step) -> bool {
+    let Some(v) = input_volume(name) else { return false };
+    if (step == Step::Lower && v <= INPUT_FLOOR) || (step == Step::Raise && v >= 100) {
+        return false;
+    }
+    pactl(&["set-source-volume", name, if step == Step::Lower { "-3dB" } else { "+3dB" }]).is_some()
+}
+
+fn volume_percent(pactl_out: &str) -> Option<u32> {
+    pactl_out.split('/').nth(1)?.trim().strip_suffix('%')?.parse().ok()
+}
+
 fn forget_target(s: &pw::stream::Stream) {
     let items = [c"node.target", c"target.object"].map(|k| spa::sys::spa_dict_item { key: k.as_ptr(), value: std::ptr::null() });
     let dict = spa::sys::spa_dict { flags: 0, n_items: items.len() as u32, items: items.as_ptr() };
@@ -820,7 +968,7 @@ fn fresh(path: &Path, secs: u64) -> bool {
         .is_ok_and(|t| t.elapsed().is_ok_and(|d| d.as_secs() < secs))
 }
 
-fn levels_json(l: &[f32; 2 * N + 7], mic_on: bool) -> serde_json::Value {
+fn levels_json(l: &[f32; LV_LEN], mic_on: bool) -> serde_json::Value {
     let mut m = serde_json::Map::new();
     for (i, ch) in CHANNELS.iter().enumerate() {
         m.insert(ch.id.into(), serde_json::json!([l[2 * i], l[2 * i + 1]]));
@@ -832,6 +980,9 @@ fn levels_json(l: &[f32; 2 * N + 7], mic_on: bool) -> serde_json::Value {
     m.insert("mic_raw".into(), serde_json::json!(if mic_on { l[LV_MIC_RAW] } else { -1.0 }));
     let db = |gain: f32| (200.0 * gain.max(1e-3).log10()).round() / 10.0;
     m.insert("limiter_db".into(), serde_json::json!(db(1.0 - l[LV_LIMIT])));
+    m.insert("duck_db".into(), serde_json::json!(db(1.0 - l[LV_DUCK])));
+    // 0..1 over -60..0 dBFS, like the meters
+    m.insert("spectrum".into(), serde_json::json!(l[LV_SPEC..].iter().map(|v| ((20.0 * v.max(1e-3).log10() + 60.0) / 60.0 * 100.0).round() / 100.0).collect::<Vec<_>>()));
     m.insert("mic_agc_db".into(), serde_json::json!(if mic_on && l[LV_MIC_AGC] > 0.0 { db(l[LV_MIC_AGC]) } else { 0.0 }));
     serde_json::Value::Object(m)
 }
@@ -852,6 +1003,11 @@ fn die(e: impl std::fmt::Display) -> ! {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // for the app's "reset everything": the defaults live here only
+    if std::env::args().nth(1).as_deref() == Some("--default-config") {
+        println!("{}", serde_json::to_string(&Config::default())?);
+        return Ok(());
+    }
     let run_dir = runtime_dir();
     let Some(_lock) = single_instance(&run_dir.join("mixpilot.lock")) else {
         log!("already running");
@@ -890,6 +1046,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let levels = Arc::new(Levels::default());
     let events: Events = Rc::new(RefCell::new(VecDeque::new()));
     log!("config {}", path.display());
+    let crashed = state_dir.join("crashed");
+    if std::fs::remove_file(&crashed).is_ok() {
+        event(&events, "core_crashed", &[]);
+    }
+    let before = std::panic::take_hook();
+    let first = AtomicBool::new(true);
+    std::panic::set_hook(Box::new(move |info| {
+        if first.swap(false, Relaxed) {
+            let file = crash_file();
+            let _ = file.parent().map(std::fs::create_dir_all);
+            let _ = std::fs::write(file, crash_text(&info.to_string(), &std::backtrace::Backtrace::force_capture().to_string()));
+            let _ = std::fs::write(&crashed, "");
+        }
+        before(info);
+    }));
 
     // Set when the server connection or a channel fails: exit non-zero instead of hanging silently,
     // the app's watchdog starts a fresh instance.
@@ -1066,6 +1237,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             };
             let mut peaks = [0f32; LV_MASTER + 2];
             let mut limited = 0f32;
+            let mut ducked = 0f32;
+            let viewer = p.viewer.load(Relaxed);
 
             for f in 0..frames {
                 let mut ch = [(0f32, 0f32); N];
@@ -1096,6 +1269,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 // someone talks in Chat: Game, Media and Music step back, Aux stays
                 let duck = mix.ducker.run(chat, ducking);
+                ducked = ducked.max(1.0 - duck);
                 let (mut l, mut r) = (0.0f32, 0.0f32);
                 for c in 0..N {
                     let k = if matches!(c, 0 | 2 | 3) { duck } else { 1.0 };
@@ -1117,6 +1291,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 r += v * 0.8;
                 (l, r) = mix.limiter.run(l, r, limit);
                 limited = limited.max(mix.limiter.reduction());
+                if viewer {
+                    mix.spec.run((l + r) * 0.5);
+                }
                 peaks[LV_MASTER] = peaks[LV_MASTER].max(l.abs());
                 peaks[LV_MASTER + 1] = peaks[LV_MASTER + 1].max(r.abs());
                 bytes[f * 8..f * 8 + 4].copy_from_slice(&l.to_le_bytes());
@@ -1128,6 +1305,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 lv.raise(i, *v);
             }
             lv.raise(LV_LIMIT, limited);
+            lv.raise(LV_DUCK, ducked);
+            for (i, v) in mix.spec.peak.iter_mut().enumerate() {
+                lv.raise(LV_SPEC + i, std::mem::take(v));
+            }
             let chunk = d.chunk_mut();
             *chunk.offset_mut() = 0;
             *chunk.stride_mut() = 8;
@@ -1262,8 +1443,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             lv.raise(LV_MIC, peak);
             lv.raise(LV_MIC_IN, in_peak);
             lv.raise(LV_MIC_RAW, raw);
+            p.mic_peak.fetch_max(raw.to_bits(), Relaxed);
             if p.mic_agc.load(Relaxed) {
                 lv.raise(LV_MIC_AGC, mic_dsp.agc.level());
+            }
+            for (a, v) in p.mic_diag.iter().zip(mic_dsp.agc.diag()) {
+                put(a, v);
             }
         })
         .register().unwrap_or_else(|e| die(e));
@@ -1279,6 +1464,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (rt, ap, rcfg, b, h, ev) = (router.clone(), apps.clone(), cfg.clone(), bound.clone(), handled.clone(), events.clone());
     let (rt2, ap2, b2, h2) = (router.clone(), apps.clone(), bound.clone(), handled.clone());
     let (sl, sl2, src_node) = (src_links.clone(), src_links.clone(), mic_src.clone());
+    let feeds: Rc<RefCell<HashMap<u32, (u32, u32)>>> = Rc::new(RefCell::new(HashMap::new()));
+    let (fd, fd2) = (feeds.clone(), feeds.clone());
     // read here instead of from pw-dump, whose output changes between PipeWire versions
     let devices: Rc<RefCell<HashMap<u32, Device>>> = Rc::new(RefCell::new(HashMap::new()));
     let defaults: Rc<RefCell<[String; 2]>> = Rc::new(RefCell::new(Default::default()));
@@ -1322,9 +1509,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     Err(e) => log!("cannot bind metadata: {e}"),
                 },
                 ObjectType::Link => {
-                    let out_node = props.get("link.output.node").and_then(|v| v.parse::<u32>().ok());
+                    let node = |k| props.get(k).and_then(|v| v.parse::<u32>().ok());
+                    let out_node = node("link.output.node");
                     if out_node.is_some_and(|n| n == src_node.node_id()) {
                         sl.borrow_mut().insert(obj.id);
+                    }
+                    if let (Some(o), Some(i)) = (out_node, node("link.input.node")) {
+                        fd.borrow_mut().insert(obj.id, (o, i));
                     }
                 }
                 ObjectType::Node => {
@@ -1372,6 +1563,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             b2.borrow_mut().remove(&id);
             h2.borrow_mut().remove(&id);
             sl2.borrow_mut().remove(&id);
+            fd2.borrow_mut().remove(&id);
             dv2.borrow_mut().remove(&id);
             ap2.borrow_mut().remove(&id);
             let mut r = rt2.borrow_mut();
@@ -1397,10 +1589,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mic_follow = RefCell::new(String::new());
     let (mic_on, mic_idle, mic_wait, mic_pinned) = (Cell::new(false), Cell::new(0u32), Cell::new(0u32), Cell::new(false));
     let mic_up = Cell::new(false);
+    let (input_job, guard) = (Arc::new(AtomicU32::new(0)), RefCell::new(ClipGuard::default()));
+    let (sys_level, seen_level, last_level) = (Arc::new(AtomicU32::new(u32::MAX)), Cell::new(None::<u32>), Cell::new(u32::MAX));
+    let level_changed = Arc::new(AtomicBool::new(true));
+    watch_sources(level_changed.clone());
     // failures in a row, the retry doubles up to 64 s; a minute of running or another input resets it
     let (mic_fails, mic_ok, mic_for) = (Cell::new(0u32), Cell::new(0u32), RefCell::new(String::new()));
     let mic_test = state_dir.join("mic-test");
     let viewer = state_dir.join("viewer");
+    let spectrum = state_dir.join("spectrum");
     let state_file = state_dir.join("state.json");
     let (p, rcfg, rt, ap, ev, lv) = (params.clone(), cfg.clone(), router.clone(), apps.clone(), events.clone(), levels.clone());
     let (out, src_on, mic, merr, devs, defs) = (output.clone(), src_links.clone(), mic_in.clone(), mic_err.clone(), devices.clone(), defaults.clone());
@@ -1640,8 +1837,100 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         }
 
+        let ours = matches!(input_job.load(Relaxed), 1..=3);
+        match input_job.load(Relaxed) {
+            2 => {
+                guard.borrow_mut().steps += 1;
+                event(&ev, "mic_lowered", &[]);
+                input_job.store(0, Relaxed);
+            }
+            3 => input_job.store(0, Relaxed),
+            _ => {}
+        }
+        let now = sys_level.load(Relaxed);
+        if now != u32::MAX && (last_level.get() == u32::MAX || now.abs_diff(last_level.get()) >= 3) {
+            if last_level.get() != u32::MAX {
+                p.mic_level_gen.fetch_add(1, Relaxed);
+                if !ours {
+                    guard.borrow_mut().steps = 0;
+                }
+            }
+            last_level.set(now);
+        }
+        let peak = f32::from_bits(p.mic_peak.swap(0, Relaxed));
+        if seen_level.get().is_none() {
+            seen_level.set(Some(p.mic_level.load(Relaxed)));
+        }
+        let dev = if mic_on.get() {
+            let node = mic.node_id();
+            feeds
+                .borrow()
+                .values()
+                .filter(|(_, i)| *i == node)
+                .find_map(|(o, _)| devs.borrow().get(o).filter(|d| !d.sink && !d.name.starts_with("mixpilot")).map(|d| d.name.clone()))
+        } else {
+            None
+        };
+        let moved = dev.as_ref().is_some_and(|d| *lock(&p.mic_dev) != *d);
+        if moved && let Some(d) = &dev {
+            *lock(&p.mic_dev) = d.clone();
+            p.apply(&rcfg.borrow(), nightc.get());
+            p.mic_level_gen.fetch_add(1, Relaxed);
+            seen_level.set(Some(p.mic_level.load(Relaxed)));
+            sys_level.store(u32::MAX, Relaxed);
+            last_level.set(u32::MAX);
+            level_changed.store(true, Relaxed);
+            *guard.borrow_mut() = ClipGuard::default();
+        }
+        let want = p.mic_level.load(Relaxed);
+        let free = input_job.load(Relaxed) == 0;
+        let step = if dev.is_some() && p.mic_agc.load(Relaxed) {
+            guard.borrow_mut().tick(tick, peak, free)
+        } else {
+            let mut g = guard.borrow_mut();
+            g.loud = tick;
+            g.clips.clear();
+            None
+        };
+        if let Some(name) = dev.filter(|_| free) {
+            let sys = sys_level.load(Relaxed);
+            let set = want != u32::MAX && seen_level.replace(Some(want)) != Some(want) && want != sys.min(100);
+            let (job, level, pp) = (input_job.clone(), sys_level.clone(), p.clone());
+            let read = move |name: &str| {
+                let v = input_volume(name).unwrap_or(u32::MAX);
+                let same = *lock(&pp.mic_dev) == name;
+                if same {
+                    level.store(v, Relaxed);
+                }
+                same
+            };
+            if set {
+                guard.borrow_mut().steps = 0;
+                input_job.store(1, Relaxed);
+                std::thread::spawn(move || {
+                    pactl(&["set-source-volume", &name, &format!("{want}%")]);
+                    read(&name);
+                    job.store(0, Relaxed);
+                });
+            } else if let Some(step) = step {
+                input_job.store(1, Relaxed);
+                std::thread::spawn(move || {
+                    let done = change_input(&name, step) && read(&name);
+                    job.store(if !done { 0 } else if step == Step::Lower { 2 } else { 3 }, Relaxed);
+                });
+            } else if level_changed.swap(false, Relaxed) || tick.is_multiple_of(600) {
+                input_job.store(4, Relaxed);
+                std::thread::spawn(move || {
+                    read(&name);
+                    job.store(0, Relaxed);
+                });
+            }
+        }
+
         // state for the app: meters, apps, events; 20 Hz only while a window shows them
-        if !fresh(&viewer, 3) && !tick.is_multiple_of(20) {
+        let watched = fresh(&viewer, 3);
+        p.viewer.store(watched && fresh(&spectrum, 3), Relaxed);
+        if !watched && !tick.is_multiple_of(20) {
             return;
         }
         let l = lv.take();
@@ -1672,6 +1961,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "proto": STATE_PROTO,
             "levels": levels_json(&l, mic_on.get()),
             "mic_active": mic_on.get(),
+            "mic_level": Some(sys_level.load(Relaxed)).filter(|v| *v != u32::MAX && mic_on.get()),
+            "mic_device": Some(lock(&p.mic_dev).clone()).filter(|d| !d.is_empty()),
+            "mic_diag": {
+                "floor": load(&p.mic_diag[0]),
+                "hiss": load(&p.mic_diag[1]),
+                "limit": load(&p.mic_diag[2]),
+                "clips": guard.borrow().clips.len(),
+                "steps": guard.borrow().steps,
+            },
             "apps": list,
             "devices": {
                 "sinks": hw(true),
@@ -1733,7 +2031,39 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 #[cfg(test)]
 mod tests {
+    use super::{ClipGuard, Step, RAISE_AFTER};
     use std::collections::VecDeque;
+
+    #[test]
+    fn clip_guard_ignores_a_single_bump_and_gives_back_when_quiet() {
+        let mut g = ClipGuard::default();
+        assert_eq!(g.tick(1, 1.0, true), None, "one clipped tick is a bump");
+        assert_eq!((2..200).find_map(|t| g.tick(t, 0.1, true)), None);
+        let hits: Vec<_> = (200..260).filter_map(|t| g.tick(t, if t % 5 == 0 { 1.0 } else { 0.5 }, true).map(|s| (t, s))).collect();
+        assert_eq!(hits, [(210, Step::Lower), (230, Step::Lower), (250, Step::Lower)], "clipping speech, at most once a second");
+        assert_eq!((300..303).find_map(|t| g.tick(t, 1.0, false)), None, "nothing while another change runs");
+        assert_eq!(g.tick(303, 0.5, true), Some(Step::Lower), "but what clipped meanwhile counts");
+        g.steps = 3;
+        assert_eq!((304..304 + RAISE_AFTER - 1).find_map(|t| g.tick(t, if t == 400 { 0.6 } else { 0.4 }, true)), None, "a loud word restarts the wait");
+        assert_eq!(g.tick(400 + RAISE_AFTER, 0.4, true), Some(Step::Raise), "normal speech does not hold it down");
+        g.steps = 0;
+        assert_eq!((500 + RAISE_AFTER..500 + 3 * RAISE_AFTER).find_map(|t| g.tick(t, 0.0, true)), None, "never above where it started");
+    }
+
+    #[test]
+    fn crash_file_names_the_version_and_keeps_the_trace_short() {
+        let text = super::crash_text("panicked at src/main.rs:1:1:\nboom", &"frame\n".repeat(200));
+        assert!(text.starts_with(concat!("mixpilot-core ", env!("CARGO_PKG_VERSION"), " ")) && text.contains("boom"));
+        assert_eq!(text.lines().count(), 43);
+    }
+
+    #[test]
+    fn reads_the_source_volume_from_pactl() {
+        let out = "Volume: front-left: 39322 /  60% / -13.31 dB,   front-right: 39322 /  60% / -13.31 dB\n        balance 0.00\n";
+        assert_eq!(super::volume_percent(out), Some(60));
+        assert_eq!(super::volume_percent("Volume: mono: 65536 / 100% / 0.00 dB\n"), Some(100));
+        assert_eq!(super::volume_percent(""), None);
+    }
 
     #[test]
     fn repeated_events_are_listed_once() {

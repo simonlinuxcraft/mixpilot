@@ -1,0 +1,47 @@
+:root:not([data-dark="on"]) { --win: #1a2230; --panel: #222d3f; --panel2: #2b384c; --well: #161d29; --line: #364459; --line2: #45556e; --seg-off: #2c384b; --key: #303d53; --bar: #111722; }
+:root[data-dark="on"] { --win: #08090a; --panel: #101214; --panel2: #1d2024; --well: #0b0c0d; --line: #2a2e34; --line2: #353941; --seg-off: #22262c; --key: #24272c; --bar: #070808; }
+:root, :root:not([data-dark="on"]) { --card-edge: transparent; --keyedge: transparent; --keylow: transparent; --drop: transparent; }
+
+.card, .strip { background: var(--panel); box-shadow: none; }
+#rules-card, #settings-card { background: none; }
+.well, .pair, .history, .strip .value, .dialog, .pill, .group { box-shadow: none; border-color: transparent; }
+.pair { background: var(--panel); }
+.strip { position: relative; background: none; }
+#strips .strip::before { content: ""; position: absolute; left: -7px; top: 0; bottom: 0; width: 1px; background: var(--line); }
+#strips .strip:first-child::before { display: none; }
+.strip .value { background: none; font-size: 19px; }
+.strip-name { font-size: 15px; line-height: 18px; letter-spacing: 0.01em; text-transform: none; }
+.strip.master .mute { text-transform: none; letter-spacing: 0; }
+.card h2.title, .card.chaincard h2.title, .well h2.title, .history h2.title, #rules-card h2.title, #settings-card h2.title, .bug .sec h2.title { color: var(--acc2); }
+
+.btn, .mute, .eqchip, .switch, select, select.mini, .chips button, .eq-tools button { box-shadow: none; border-color: transparent; }
+select, select.mini { background-color: var(--key); }
+.btn.primary { background: var(--acc2); color: var(--acc2-ink); border-color: transparent; }
+.mute[aria-pressed="true"] { background: var(--red); border-color: transparent; color: #fff; box-shadow: none; }
+.switch:active, .btn:active, .mute:active, .eqchip:active { box-shadow: none; }
+.dot.on, .led.on, .strip .dot.on, .strip.ducked .dot.on, .eqchip.lit::after, .strip .eqchip.lit::after { box-shadow: none; }
+
+.switch, .titlebar .pill .switch { position: relative; background: none; color: transparent; }
+.switch[aria-checked="true"] { color: transparent; }
+.switch span, .switch[aria-checked="true"] span { background: none; box-shadow: none; }
+.switch span::before { content: ""; position: absolute; right: 0; top: 50%; width: 38px; height: 22px; margin-top: -11px; border-radius: 11px; background: #4a5870; transition: background-color .15s; }
+.switch span::after { content: ""; position: absolute; right: 18px; top: 50%; width: 18px; height: 18px; margin-top: -9px; border-radius: 50%; background: #c3cad6; transition: transform .15s; }
+.switch[aria-checked="true"] span::before { background: var(--acc2); }
+.switch[aria-checked="true"] span::after { background: #fff; transform: translateX(16px); }
+:root[data-dark="on"] .switch:not([aria-checked="true"]) span::before { background: #3a3f46; }
+.titlebar .pill { background: none; }
+
+.tab { position: relative; }
+.tab[aria-selected="true"] { background: none; box-shadow: none; }
+.tab::after { content: ""; position: absolute; left: 16px; right: 16px; bottom: 1px; height: 2px; border-radius: 1px; background: var(--acc2); transform: scaleX(0); transition: transform .24s cubic-bezier(.2, .8, .2, 1); }
+.tab[aria-selected="true"]::after { transform: scaleX(1); }
+:root[data-motion="reduced"] .tab::after, :root[data-motion="off"] .tab::after, :root[data-motion="reduced"] .switch span::after, :root[data-motion="off"] .switch span::after, :root[data-motion="reduced"] .switch span::before, :root[data-motion="off"] .switch span::before { transition: none; }
+
+.logo-metal { display: none; }
+.logo-knob { display: inline; fill: #1d2024; }
+.lg-off { stroke: #262a30; }
+.logo-ptr { stroke: var(--acc); stroke-width: 26; }
+.switch:hover, .btn:hover, .mute:hover, .eqchip:hover { border-color: transparent; }
+.btn:hover, .mute:not([aria-pressed="true"]):hover, .eqchip:hover, .chips button:hover { background: var(--line); }
+.btn.primary:hover { background: var(--acc2); filter: brightness(1.1); }
+@media (prefers-reduced-motion: reduce) { .tab::after, .switch span::before, .switch span::after { transition: none; } }

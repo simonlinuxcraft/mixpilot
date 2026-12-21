@@ -17,6 +17,8 @@ const OBJ: &str = "/org/freedesktop/portal/desktop";
 const IFACE: &str = "org.freedesktop.portal.GlobalShortcuts";
 const DBUS: &str = "org.freedesktop.DBus";
 const ID: &str = "mic-mute";
+/// all keys of the one session; the desktop asks for them together
+const IDS: [&str; 3] = [ID, "chatmix-game", "chatmix-chat"];
 // the desktop's dialog waits for the user
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(300);
 
@@ -25,6 +27,26 @@ pub struct Status {
     available: bool,
     on: bool,
     trigger: String,
+    chatmix_game: String,
+    chatmix_chat: String,
+}
+
+impl Status {
+    const fn off(available: bool) -> Self {
+        Self { available, on: false, trigger: String::new(), chatmix_game: String::new(), chatmix_chat: String::new() }
+    }
+
+    fn set(&mut self, id: &str, trigger: String) {
+        match id {
+            "chatmix-game" => self.chatmix_game = trigger,
+            "chatmix-chat" => self.chatmix_chat = trigger,
+            _ => self.trigger = trigger,
+        }
+    }
+
+    fn any_key(&self) -> bool {
+        !(self.trigger.is_empty() && self.chatmix_game.is_empty() && self.chatmix_chat.is_empty())
+    }
 }
 
 pub enum Cmd {
@@ -35,7 +57,7 @@ pub enum Cmd {
 
 type Reply = Sender<Result<Status, String>>;
 
-static STATUS: Mutex<Status> = Mutex::new(Status { available: false, on: false, trigger: String::new() });
+static STATUS: Mutex<Status> = Mutex::new(Status::off(false));
 /// a portal session with our key is open, even while the desktop has no key set for it
 static BOUND: AtomicBool = AtomicBool::new(false);
 /// The portal left the bus; set by the signal handler, read by every wait on it.
@@ -44,6 +66,10 @@ static CMDS: OnceLock<Mutex<Sender<(Cmd, Reply)>>> = OnceLock::new();
 
 pub fn status() -> Status {
     STATUS.lock().unwrap().clone()
+}
+
+pub fn on() -> bool {
+    STATUS.lock().unwrap().on
 }
 
 /// May open the desktop's shortcut dialog and waits until the user is done with it.
@@ -55,7 +81,7 @@ pub fn send(cmd: Cmd) -> Result<Status, String> {
 
 /// Runs the portal session on its own thread. `restore` re-binds the key chosen in an earlier run.
 /// At login the bus or the portal may come up after Mixpilot, and the portal may restart later.
-pub fn start(restore: bool, on_press: fn()) {
+pub fn start(restore: bool, on_press: fn(&str)) {
     let (tx, rx) = channel::<(Cmd, Reply)>();
     let _ = CMDS.set(Mutex::new(tx));
     std::thread::spawn(move || {
@@ -68,7 +94,7 @@ pub fn start(restore: bool, on_press: fn()) {
                 if st.available {
                     restore = st.on;
                 }
-                *st = Status { available: false, on: false, trigger: String::new() };
+                *st = Status::off(false);
                 BOUND.store(false, Ordering::SeqCst);
             }
             // a desktop without the portal would otherwise log the same line every minute
@@ -99,7 +125,7 @@ fn refuse_until(rx: &Receiver<(Cmd, Reply)>, end: Instant) {
 }
 
 /// One portal connection. Returns why it ended: no bus, no portal, or the portal went away.
-fn run(rx: &Receiver<(Cmd, Reply)>, restore: bool, on_press: fn()) -> String {
+fn run(rx: &Receiver<(Cmd, Reply)>, restore: bool, on_press: fn(&str)) -> String {
     let c = match Connection::new_session() {
         Ok(c) => c,
         Err(e) => return e.to_string(),
@@ -128,21 +154,20 @@ fn run(rx: &Receiver<(Cmd, Reply)>, restore: bool, on_press: fn()) -> String {
     });
     let pressed = MatchRule::new_signal(IFACE, "Activated").with_strict_sender(owner.clone());
     let _ = c.add_match(pressed, move |(_, id): (Path, String), _, _| {
-        if id == ID {
-            on_press();
+        if IDS.contains(&id.as_str()) {
+            on_press(&id);
         }
         true
     });
     // the key changed or was removed in the desktop's own settings
     let changed = MatchRule::new_signal(IFACE, "ShortcutsChanged").with_strict_sender(owner.clone());
     let _ = c.add_match(changed, |(_, list): (Path, Vec<(String, PropMap)>), _, _| {
-        if let Some((_, props)) = list.iter().find(|(id, _)| id == ID) {
-            let trigger = props.get("trigger_description").and_then(|v| v.0.as_str()).unwrap_or_default().to_string();
-            let mut st = STATUS.lock().unwrap();
-            // removed and set again in the desktop's settings it works again, so it is on again
-            st.on = BOUND.load(Ordering::SeqCst) && !trigger.is_empty();
-            st.trigger = trigger;
+        let mut st = STATUS.lock().unwrap();
+        for (id, props) in list.iter().filter(|(id, _)| IDS.contains(&id.as_str())) {
+            st.set(id, props.get("trigger_description").and_then(|v| v.0.as_str()).unwrap_or_default().to_string());
         }
+        // removed and set again in the desktop's settings it works again, so it is on again
+        st.on = BOUND.load(Ordering::SeqCst) && st.any_key();
         true
     });
     let mut session = None;
@@ -181,16 +206,31 @@ fn bind(c: &Connection, owner: &str, session: &mut Option<String>) -> Result<(),
         *session = Some(r.session.ok_or("Keine Sitzung für Tastenkürzel bekommen")?);
     }
     let handle = Path::from(session.clone().unwrap());
-    let mut props = PropMap::new();
-    props.insert("description".into(), Variant(Box::new(crate::tr("Mikrofon stumm schalten", "Mute microphone").to_string())));
-    let shortcuts = vec![(ID.to_string(), props)];
+    let names = [
+        crate::tr("Mikrofon stumm schalten", "Mute microphone"),
+        crate::tr("ChatMix: mehr Game", "ChatMix: more game"),
+        crate::tr("ChatMix: mehr Chat", "ChatMix: more chat"),
+    ];
+    let shortcuts: Vec<(String, PropMap)> = IDS
+        .iter()
+        .zip(names)
+        .map(|(id, name)| {
+            let mut props = PropMap::new();
+            props.insert("description".into(), Variant(Box::new(name.to_string())));
+            (id.to_string(), props)
+        })
+        .collect();
     let r = request(c, owner, |opts| p.method_call(IFACE, "BindShortcuts", (handle, shortcuts, "", opts)).map(|_: (Path,)| ()))?;
     match r.code {
         0 => {
-            let trigger = r.trigger.unwrap_or_default();
-            let on = !trigger.is_empty();
+            let mut st = Status::off(true);
+            for (id, trigger) in IDS.iter().zip(r.triggers.unwrap_or_default()) {
+                st.set(id, trigger);
+            }
+            let on = st.any_key();
+            st.on = on;
             BOUND.store(true, Ordering::SeqCst);
-            *STATUS.lock().unwrap() = Status { available: true, on, trigger };
+            *STATUS.lock().unwrap() = st;
             if !on {
                 close(c, session);
             }
@@ -234,7 +274,7 @@ fn change(c: &Connection, owner: &str, session: &mut Option<String>) -> Result<(
 struct Answer {
     code: u32,
     session: Option<String>,
-    trigger: Option<String>,
+    triggers: Option<[String; 3]>,
 }
 
 /// Portal calls answer later through a Request object; subscribe before calling so no answer is lost.
@@ -251,7 +291,7 @@ fn request(c: &Connection, owner: &str, call: impl FnOnce(PropMap) -> Result<(),
             *s2.lock().unwrap() = Some(Answer {
                 code,
                 session: res.get("session_handle").and_then(|v| v.0.as_str()).map(str::to_string),
-                trigger: res.get("shortcuts").and_then(|v| trigger_of(&*v.0)),
+                triggers: res.get("shortcuts").and_then(|v| triggers_of(&*v.0)),
             });
             false
         })
@@ -268,23 +308,23 @@ fn request(c: &Connection, owner: &str, call: impl FnOnce(PropMap) -> Result<(),
     slot.lock().unwrap().take().ok_or_else(|| "Keine Antwort vom Desktop".into())
 }
 
-/// a(sa{sv}) -> trigger_description of our shortcut
-fn trigger_of(list: &dyn RefArg) -> Option<String> {
+/// a(sa{sv}) -> trigger_description of our shortcuts, in the order of IDS
+fn triggers_of(list: &dyn RefArg) -> Option<[String; 3]> {
+    let mut out: [String; 3] = Default::default();
+    let mut found = false;
     for item in list.as_iter()? {
         let mut fields = item.as_iter()?;
         let (id, props) = (fields.next()?, fields.next()?);
-        if id.as_str() != Some(ID) {
-            continue;
-        }
+        let Some(at) = IDS.iter().position(|i| id.as_str() == Some(i)) else { continue };
+        found = true;
         let mut kv = props.as_iter()?;
         while let (Some(k), Some(v)) = (kv.next(), kv.next()) {
             if k.as_str() == Some("trigger_description") {
-                return v.as_str().map(str::to_string);
+                out[at] = v.as_str().unwrap_or_default().to_string();
             }
         }
-        return Some(String::new());
     }
-    None
+    found.then_some(out)
 }
 
 #[cfg(test)]
@@ -438,7 +478,7 @@ mod tests {
     }
 
     static PRESSES: AtomicU32 = AtomicU32::new(0);
-    fn pressed() {
+    fn pressed(_: &str) {
         PRESSES.fetch_add(1, Ordering::SeqCst);
     }
 

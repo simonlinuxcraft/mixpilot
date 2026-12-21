@@ -52,6 +52,13 @@ impl Biquad {
         Self::norm([1.0 + alpha * a, -2.0 * cos, 1.0 - alpha * a], [1.0 + alpha / a, -2.0 * cos, 1.0 - alpha / a])
     }
 
+    /// Constant 0 dB at `freq`.
+    pub fn band_pass(freq: f32, q: f32) -> Self {
+        let (sin, cos) = (TAU * freq / RATE).sin_cos();
+        let alpha = sin / (2.0 * q);
+        Self::norm([alpha, 0.0, -alpha], [1.0 + alpha, -2.0 * cos, 1.0 - alpha])
+    }
+
     pub fn high_pass(freq: f32) -> Self {
         let (sin, cos) = (TAU * freq / RATE).sin_cos();
         let alpha = sin / (2.0 * std::f32::consts::FRAC_1_SQRT_2);
@@ -90,8 +97,34 @@ impl Biquad {
     }
 }
 
+pub const SPEC_BANDS: usize = 24;
+
+/// Peak per band of what leaves Mixpilot, 32 Hz to 16 kHz in equal steps on a log scale, for the
+/// picture behind the equalizer curve. A filter bank instead of an FFT: no buffer, no latency, no
+/// allocation, and 24 biquads per sample cost less than one channel's equalizer.
+pub struct Spectrum {
+    bands: [Biquad; SPEC_BANDS],
+    pub peak: [f32; SPEC_BANDS],
+}
+
+impl Spectrum {
+    pub fn new() -> Self {
+        let step = (16_000f32 / 32.0).powf(1.0 / (SPEC_BANDS - 1) as f32);
+        // neighbours cross about 3 dB down
+        let q = step.sqrt() / (step - 1.0);
+        Self { bands: std::array::from_fn(|i| Biquad::band_pass(32.0 * step.powi(i as i32), q)), peak: [0.0; SPEC_BANDS] }
+    }
+
+    #[inline]
+    pub fn run(&mut self, x: f32) {
+        for (b, p) in self.bands.iter_mut().zip(&mut self.peak) {
+            *p = p.max(b.run(x).abs());
+        }
+    }
+}
+
 /// Microphone voice presets, indexed by the config's voice number.
-pub const VOICE_PRESETS: [&str; 6] = ["natural", "warm", "radio", "broadcast", "podcast", "laptop"];
+pub const VOICE_PRESETS: [&str; 5] = ["natural", "warm", "radio", "podcast", "laptop"];
 
 /// Up to five filters, enough for presets that are clearly audible, not just a nudge.
 pub type Chain5 = [Biquad; 5];
@@ -113,17 +146,12 @@ pub fn voice_preset(i: u32) -> Chain5 {
         1 => [Biquad::high_pass(70.0), Biquad::low_shelf(200.0, 4.5), Biquad::peaking(3000.0, -2.0, 0.8), Biquad::high_shelf(8000.0, -4.0), id],
         // telephone band: steep cut below 300 Hz and above 3.5 kHz, honky mids
         2 => [Biquad::high_pass(300.0), Biquad::high_pass(300.0), Biquad::peaking(1600.0, 6.0, 0.9), Biquad::high_shelf(3500.0, -14.0), Biquad::high_shelf(3500.0, -10.0)],
-        // radio presenter: proximity bass, mud cut, presence and air (plus heavy compression and a
-        // de-esser, see Leveler::broadcast and DeEsser). +5 dB at 120 Hz: men's voices have their
-        // fundamental there already, more made them boom
-        3 => [Biquad::high_pass(80.0), Biquad::peaking(120.0, 5.0, 0.8), Biquad::peaking(380.0, -5.0, 1.4), Biquad::peaking(4000.0, 6.0, 0.8), Biquad::high_shelf(9000.0, 5.0)],
-        // close-miked podcast voice: full body below 170 Hz, a slight dip in the boxy 450 Hz, wide
-        // presence and a little air (plus compression, see Leveler::podcast). Clearer than warm,
-        // less boom and edge than broadcast
-        4 => [Biquad::high_pass(70.0), Biquad::low_shelf(170.0, 5.0), Biquad::peaking(450.0, -2.0, 1.0), Biquad::peaking(3800.0, 2.5, 0.7), Biquad::high_shelf(11_000.0, 2.0)],
+        // close-miked studio voice: body below 150 Hz, the boxy low mids down, wide presence and air
+        // (plus compression, see Leveler::podcast). Clearer than warm, brighter than natural
+        3 => [Biquad::high_pass(70.0), Biquad::low_shelf(150.0, 3.0), Biquad::peaking(420.0, -3.0, 1.1), Biquad::peaking(3800.0, 4.0, 0.7), Biquad::high_shelf(10_000.0, 3.0)],
         // built-in laptop and webcam microphones: fan rumble and desk knocks out, the boxy room
         // sound down, the speech band forward, the harsh resonance of the case opening tamed
-        5 => [Biquad::high_pass(120.0), Biquad::peaking(350.0, -3.0, 1.0), Biquad::peaking(2200.0, 4.0, 0.8), Biquad::peaking(6500.0, -3.0, 1.5), id],
+        4 => [Biquad::high_pass(120.0), Biquad::peaking(350.0, -3.0, 1.0), Biquad::peaking(2200.0, 4.0, 0.8), Biquad::peaking(6500.0, -3.0, 1.5), id],
         _ => [Biquad::high_pass(80.0), id, id, id, id],
     }
 }
@@ -131,8 +159,7 @@ pub fn voice_preset(i: u32) -> Chain5 {
 /// The compressor that belongs to a voice preset, it runs after the AGC.
 pub fn voice_comp(i: u32) -> Option<Leveler> {
     match i {
-        3 => Some(Leveler::broadcast()),
-        4 => Some(Leveler::podcast()),
+        3 => Some(Leveler::podcast()),
         _ => None,
     }
 }
@@ -258,14 +285,12 @@ impl Leveler {
         self
     }
 
-    pub fn settled(&self) -> bool {
-        self.gain_db.abs() < 0.01
+    pub fn makeup(&self) -> f32 {
+        self.makeup
     }
 
-    /// Dense presenter sound, runs after the AGC so the input level is known (about -23 dBFS):
-    /// around 10 dB of gain reduction with a fast detector, the way radio voice processors work.
-    pub fn broadcast() -> Self {
-        Self { detect: coef(10.0), hold: true, ..Self::new(-36.0, 6.0, 10.0, 3.0, 120.0) }
+    pub fn settled(&self) -> bool {
+        self.gain_db.abs() < 0.01
     }
 
     /// Studio compression after the AGC: 2.5:1 from 7 dB under the AGC target, dense but slow enough to stay unnoticed.
@@ -342,6 +367,7 @@ const AGC_TARGET: f32 = -23.0;
 const AGC_BURST: f32 = 8.0;
 /// Frames of sound in a row (40 ms) before they count as a voice: syllables last longer, clicks not.
 const AGC_RUN: u32 = 4;
+const HISS_CEIL: f32 = -50.0;
 
 fn per_frame(ms: f32) -> f32 {
     1.0 - (-10.0 / ms).exp()
@@ -355,6 +381,8 @@ fn per_frame(ms: f32) -> f32 {
 pub struct Agc {
     ms: f32,
     floor_db: f32,
+    hiss_db: Option<f32>,
+    pub makeup_db: f32,
     /// frames since the voice was last heard, and their summed power
     quiet: u32,
     gap: f32,
@@ -378,6 +406,8 @@ impl Agc {
         Self {
             ms: 10f32.powf(AGC_TARGET / 10.0),
             floor_db: 0.0,
+            hiss_db: None,
+            makeup_db: 0.0,
             quiet: 0,
             gap: 0.0,
             run: 0,
@@ -397,17 +427,21 @@ impl Agc {
     /// A new microphone session or other settings in front of the AGC: the noise floor is learned
     /// again from the next frame, the voice level is kept.
     pub fn restart(&mut self) {
-        (self.floor_db, self.quiet, self.gap, self.run, self.pend) = (0.0, 30, 0.0, 0, 0.0);
+        (self.floor_db, self.hiss_db, self.quiet, self.gap, self.run, self.pend) = (0.0, None, 30, 0.0, 0, 0.0);
     }
 
     /// Once per frame, before its samples: mean square of the frame as the gate let it through,
     /// and before the gate.
-    pub fn frame(&mut self, power: f32, before_gate: f32) {
+    pub fn frame(&mut self, power: f32, before_gate: f32, input: f32) {
         let level = 10.0 * (power + 1e-12).log10();
         let raw = 10.0 * (before_gate + 1e-12).log10();
         // the microphone's own noise floor, seen before the gate (behind it pauses are digital
         // silence): follows quieter frames at once, creeps up 2 dB/s
         self.floor_db = raw.min(self.floor_db + 0.02);
+        if input > 1e-10 {
+            let db = 10.0 * input.log10();
+            self.hiss_db = Some(self.hiss_db.map_or(db, |h| db.min(h + 0.002)));
+        }
         // a laugh counts only as loud as the guard lets it out; a whole second that loud is a new
         // level (system volume turned up, another microphone) and counts in full
         let burst = if self.loud < 100 { 10f32.powf((AGC_TARGET + AGC_BURST - self.gain_db) / 10.0) } else { f32::MAX };
@@ -428,7 +462,7 @@ impl Agc {
                     (self.quiet, self.gap, self.pend) = (0, 0.0, 0.0);
                 }
                 self.mix(power.min(burst), 1);
-                self.want = (AGC_TARGET - 10.0 * self.ms.log10()).clamp(-20.0, 15.0);
+                self.want = (AGC_TARGET - 10.0 * self.ms.log10()).min(self.hiss_db.map_or(f32::MAX, |h| HISS_CEIL - h - self.makeup_db)).clamp(-20.0, 15.0);
                 self.loud = if level > AGC_TARGET + AGC_BURST - self.gain_db { self.loud + 1 } else { 0 };
             }
         } else {
@@ -464,6 +498,11 @@ impl Agc {
     /// The gain it is heading for, linear.
     pub fn level(&self) -> f32 {
         self.target
+    }
+
+    pub fn diag(&self) -> [f32; 3] {
+        let limit = self.hiss_db.map_or(15.0, |h| (HISS_CEIL - h - self.makeup_db).clamp(-20.0, 15.0));
+        [self.floor_db, self.hiss_db.unwrap_or(f32::NAN), limit]
     }
 }
 
@@ -676,12 +715,6 @@ pub fn fader_to_gain(pos: f32) -> f32 {
     p * p * p
 }
 
-/// Microphone gain 0..=200 %: below 100 like a fader, above 100 up to +18 dB boost for quiet mics.
-pub fn mic_gain(pct: f32) -> f32 {
-    let p = pct.clamp(0.0, 200.0);
-    if p <= 100.0 { fader_to_gain(p) } else { db_to_gain((p - 100.0) / 100.0 * 18.0) }
-}
-
 /// ChatMix -100..=100: positive turns Game down, negative turns Chat down.
 pub fn chatmix(mix: f32) -> (f32, f32) {
     let m = (mix / 100.0).clamp(-1.0, 1.0);
@@ -867,30 +900,6 @@ mod tests {
     }
 
     #[test]
-    fn broadcast_compresses_hard() {
-        // speech-like bursts 12 dB apart around the AGC target end up much closer together
-        // held level of the bursts, after the first 20 ms of each, so the onset before the attack does not count
-        let level = |amp: f32| {
-            let mut c = Leveler::broadcast();
-            let (mut sum, mut n, mut peak) = (0f32, 0, 0f32);
-            for i in 0..48000 {
-                let x = speechy(amp, i);
-                let y = x * c.gain(x);
-                peak = peak.max(y.abs());
-                if i > 24000 && (i / 4800) % 2 == 0 && i % 4800 > 960 {
-                    sum += y * y;
-                    n += 1;
-                }
-            }
-            (10.0 * (sum / n as f32).log10(), 20.0 * peak.log10())
-        };
-        let ((quiet, _), (loud, loud_peak)) = (level(0.05), level(0.2));
-        eprintln!("broadcast: 12 dB in, {:.1} dB out, loud {loud:.1} dBFS rms, peak {loud_peak:.1} dBFS", loud - quiet);
-        assert!(loud - quiet < 4.0, "12 dB in, {:.1} dB out", loud - quiet);
-        assert!(loud_peak < 0.0, "no clipping before the limiter: {loud_peak:.1} dBFS");
-    }
-
-    #[test]
     fn podcast_compresses_gently() {
         let spread = |mut c: Leveler| {
             let mut level = |amp: f32| {
@@ -908,11 +917,9 @@ mod tests {
             let quiet = level(0.05);
             level(0.2) - quiet
         };
-        let (podcast, broadcast) = (spread(Leveler::podcast()), spread(Leveler::broadcast()));
-        eprintln!("12 dB in: podcast {podcast:.1} dB out, broadcast {broadcast:.1} dB out");
+        let podcast = spread(Leveler::podcast());
         assert!((4.0..8.0).contains(&podcast), "podcast {podcast:.1} dB");
-        assert!(podcast > broadcast + 2.0, "podcast must stay lighter than broadcast");
-        assert!(voice_comp(4).is_some() && voice_comp(3).is_some() && voice_comp(0).is_none() && voice_comp(5).is_none());
+        assert!(voice_comp(3).is_some() && voice_comp(0).is_none() && voice_comp(4).is_none());
     }
 
     #[test]
@@ -938,20 +945,17 @@ mod tests {
             let mut c = voice_preset(i);
             20.0 * sine_gain(|x| run5(&mut c, x), f).log10()
         };
-        let (natural, warm, radio, broadcast, podcast, laptop) = (0, 1, 2, 3, 4, 5);
+        let (natural, warm, radio, podcast, laptop) = (0, 1, 2, 3, 4);
         assert!(db(warm, 150.0) - db(natural, 150.0) > 3.0, "warm body");
         assert!(db(natural, 10_000.0) - db(warm, 10_000.0) > 2.5, "warm softer");
         assert!(db(natural, 5000.0) - db(warm, 5000.0) < 2.5, "warm not dull");
         assert!(db(natural, 150.0) - db(radio, 150.0) > 15.0, "radio low cut");
         assert!(db(natural, 7000.0) - db(radio, 7000.0) > 15.0, "radio high cut");
-        assert!(db(broadcast, 4000.0) - db(natural, 4000.0) > 5.0, "broadcast presence");
-        assert!(db(natural, 350.0) - db(broadcast, 350.0) > 2.5, "broadcast mud cut");
-        assert!(db(broadcast, 120.0) - db(natural, 120.0) > 4.0, "broadcast proximity bass");
-        assert!(db(podcast, 120.0) - db(natural, 120.0) > 3.0, "podcast full body");
-        assert!(db(podcast, 3800.0) - db(natural, 3800.0) > 2.0, "podcast presence");
-        assert!(db(natural, 450.0) - db(podcast, 450.0) > 1.0, "podcast box dip");
-        assert!(db(podcast, 10_000.0) - db(natural, 10_000.0) > 1.0, "podcast air");
-        assert!(db(broadcast, 4000.0) - db(podcast, 4000.0) > 2.5, "podcast less edgy than broadcast");
+        assert!((1.5..3.0).contains(&(db(podcast, 120.0) - db(natural, 120.0))), "podcast full body without boom");
+        assert!(db(podcast, 3800.0) > db(podcast, 120.0), "podcast presence above its bass");
+        assert!((3.0..5.0).contains(&(db(podcast, 3800.0) - db(natural, 3800.0))), "podcast presence without edge");
+        assert!(db(natural, 420.0) - db(podcast, 420.0) > 2.0, "podcast box dip");
+        assert!(db(podcast, 12_000.0) - db(natural, 12_000.0) > 2.0, "podcast air");
         assert!(db(podcast, 4000.0) - db(warm, 4000.0) > 3.0, "podcast clearer than warm");
         assert!(db(natural, 60.0) - db(laptop, 60.0) > 5.0, "laptop rumble cut");
         assert!(db(natural, 350.0) - db(laptop, 350.0) > 2.5, "laptop box cut");
@@ -1172,10 +1176,49 @@ mod tests {
         let mut y = Vec::with_capacity(x.len());
         for frame in x.as_chunks::<480>().0 {
             let p = frame.iter().map(|v| v * v).sum::<f32>() / 480.0;
-            agc.frame(p, p);
+            agc.frame(p, p, 1e-9);
             y.extend(frame.iter().map(|v| v * agc.gain()));
         }
         y
+    }
+
+    #[test]
+    fn agc_lifts_a_noisy_source_only_as_far_as_its_hiss_allows() {
+        let x: Vec<f32> = (0..48_000 * 8).map(|i| speechy(0.03, i)).collect();
+        for (hiss_db, makeup, most) in [(-85.0f32, 4.0, 15.0f32), (-57.0, 0.0, HISS_CEIL + 57.0), (-57.0, 4.0, HISS_CEIL + 57.0 - 4.0)] {
+            let hiss = 10f32.powf(hiss_db / 10.0);
+            let mut agc = Agc::voice();
+            agc.makeup_db = makeup;
+            for _ in 0..100 {
+                agc.frame(0.0, 0.0, 0.0);
+            }
+            let mut y = Vec::with_capacity(x.len());
+            for frame in x.as_chunks::<480>().0 {
+                let p = frame.iter().map(|v| v * v).sum::<f32>() / 480.0;
+                agc.frame(p, p, p + hiss);
+                y.extend(frame.iter().map(|v| v * agc.gain()));
+            }
+            let lift = frame_db(&y[48_000 * 6..]) - frame_db(&x[48_000 * 6..]);
+            eprintln!("hiss {hiss_db} dBFS: lifted {lift:.1} dB");
+            assert!(lift <= most + 0.5 && lift > most.min(13.5) - 1.5, "hiss {hiss_db}: lifted {lift:.1} dB");
+        }
+    }
+
+    #[test]
+    fn agc_hiss_ignores_digital_silence() {
+        let mut agc = Agc::voice();
+        for _ in 0..100 {
+            agc.frame(0.0, 0.0, 0.0);
+        }
+        for _ in 0..150 {
+            agc.frame(1e-6, 1e-6, 1e-6);
+        }
+        for _ in 0..100 {
+            agc.frame(0.0, 0.0, 0.0);
+        }
+        assert!(agc.hiss_db.is_some_and(|h| (h + 60.0).abs() < 0.5), "hiss {:?} dB", agc.hiss_db);
+        agc.restart();
+        assert!(agc.hiss_db.is_none(), "another input level is learned anew");
     }
 
     #[test]
@@ -1231,7 +1274,7 @@ mod tests {
         for frame in x.as_chunks::<480>().0 {
             let gated: Vec<f32> = frame.iter().map(|&v| gate.run_voice(v, true)).collect();
             let p = |v: &[f32]| v.iter().map(|s| s * s).sum::<f32>() / 480.0;
-            agc.frame(p(&gated), p(frame));
+            agc.frame(p(&gated), p(frame), 1e-9);
             y.extend(gated.iter().map(|v| v * agc.gain()));
         }
         let speech = |f: usize| !(800..1100).contains(&f) && (f / 10).is_multiple_of(2);
@@ -1276,9 +1319,6 @@ mod tests {
         assert_eq!(chatmix(0.0), (1.0, 1.0));
         assert_eq!(chatmix(100.0), (0.0, 1.0));
         assert_eq!(chatmix(-50.0), (1.0, 0.5));
-        assert_eq!(mic_gain(100.0), 1.0);
-        assert!((mic_gain(200.0) - db_to_gain(18.0)).abs() < 0.01);
-        assert_eq!(mic_gain(0.0), 0.0);
     }
 
     #[test]
@@ -1289,6 +1329,20 @@ mod tests {
             let ui: Vec<f32> = line[line.find('[').unwrap() + 1..line.find(']').unwrap()].split(',').map(|v| v.trim().parse().unwrap()).collect();
             assert_eq!(ui, bands, "{name} differs between app.js and config.rs");
         }
+    }
+
+    #[test]
+    fn spectrum_shows_a_tone_in_its_band_only() {
+        let mut s = Spectrum::new();
+        for n in 0..48_000 {
+            s.run((TAU * 1000.0 * n as f32 / RATE).sin());
+        }
+        let top = (0..SPEC_BANDS).max_by(|a, b| s.peak[*a].total_cmp(&s.peak[*b])).unwrap();
+        let step = (16_000f32 / 32.0).powf(1.0 / (SPEC_BANDS - 1) as f32);
+        let f = 32.0 * step.powi(top as i32);
+        assert!((f / 1000.0).log2().abs() < 0.25, "loudest band at {f} Hz");
+        assert!(s.peak[top] > 0.7, "{}", s.peak[top]);
+        assert!(s.peak[0] < 0.05 && s.peak[SPEC_BANDS - 1] < 0.05, "{} {}", s.peak[0], s.peak[SPEC_BANDS - 1]);
     }
 
     #[test]

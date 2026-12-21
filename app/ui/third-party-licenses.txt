@@ -1,6 +1,7 @@
 Mixpilot uses the following open source software.
 
 Font: Barlow Semi Condensed, SIL Open Font License 1.1 (fonts/OFL.txt).
+Font: Unbounded, SIL Open Font License 1.1 (fonts/OFL-Unbounded.txt).
 
 ========================================================================
 Used by: adler2 2.0.1

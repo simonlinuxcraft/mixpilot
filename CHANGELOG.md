@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- Diagnostics switch in the Mikrofon tab: shows the device, its system input level, the peak it delivers, the learned noise floor, what auto level adds and how far it may go, and what the clipping guard did
+- A crash of the audio core leaves a crash file (`crash.log` next to `core.log`) that goes into a bug report with the log, and the event list says that the core was started again
+- An input level changed elsewhere reaches Mixpilot at once and with the window closed, without asking the system every second
+- Each microphone keeps its own settings: noise suppression, S sounds, voice, auto level and noise gate. Switching between a headset and a desk microphone brings back what was set for each. Mute and monitoring stay the same for all
+- Auto level learns the noise of a microphone anew whenever its input level changes or another microphone takes over
+- The Gain slider in the Mikrofon tab is now Input level and sets the microphone's level in the system, where clipping happens. It follows changes made elsewhere. Mixpilot's own extra gain is gone, auto level lifts quiet microphones
+- With auto level on, a microphone that keeps clipping before Mixpilot gets its sound (three times within 3 s) has its system input level turned down by 3 dB, at most once a second and never below 30 %. After a minute without a peak above -6 dBFS it is given back step by step, so it settles while you talk. A single pop changes nothing
+- With noise suppression on, auto level lifts a microphone only as far as its own hiss stays quiet, compression of the voice preset included. A weak or distant microphone gets quieter instead of noisier
+- Strong noise suppression waits 150 ms before turning down what is not speech, like the gate, so quiet word endings are no longer cut
+- Broadcast and Podcast were the same curve in two strengths and are one preset now, Podcast: +3 dB shelf below 150 Hz instead of +5 dB at 170 Hz, a deeper cut of the boxy low mids, more presence and air. A config that still says Broadcast gets Podcast
+
 ## 0.0.9 - Profiles and a quieter chat
 
 - Profiles in the Automatik tab save the volumes and mutes, the EQ preset of each channel, ChatMix, bass, auto volume and clearer voices under a name. Up to six

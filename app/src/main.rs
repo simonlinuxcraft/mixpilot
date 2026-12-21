@@ -50,7 +50,7 @@ fn core_binary() -> Option<PathBuf> {
 }
 
 /// Must match STATE_PROTO in the core.
-const STATE_PROTO: u64 = 6;
+const STATE_PROTO: u64 = 9;
 
 fn age(path: &std::path::Path) -> Option<std::time::Duration> {
     std::fs::metadata(path).and_then(|m| m.modified()).ok()?.elapsed().ok()
@@ -244,7 +244,11 @@ fn set_config(mut cfg: Value) -> Result<(), String> {
     }
     let _lock = CONFIG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     keep_from_disk(&mut cfg, get_config().ok().as_ref());
-    write_config(&cfg)
+    write_config(&cfg)?;
+    if let Some(sync) = TRAY_SYNC.get() {
+        sync(&cfg);
+    }
+    Ok(())
 }
 
 /// The core's note about a replaced broken file stays until the window has shown it and sends null.
@@ -346,9 +350,10 @@ fn touch(path: PathBuf, last: &std::sync::Mutex<Option<Instant>>) {
 /// Live data from the core: meters, apps, events. Asked for 20 times a second, so off the main thread; asking
 /// makes the core write it at 20 Hz instead of once a second. `mic_test` keeps the microphone open while the microphone page is visible.
 #[tauri::command(async)]
-fn get_state(mic_test: bool) -> Result<Value, String> {
+fn get_state(mic_test: bool, spectrum: bool) -> Result<Value, String> {
     static VIEWER: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
     static MIC: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
+    static SPECTRUM: std::sync::Mutex<Option<Instant>> = std::sync::Mutex::new(None);
     // a crashed core leaves its last state behind; never show frozen meters
     if !core_running() {
         return Err("core not running".into());
@@ -357,6 +362,9 @@ fn get_state(mic_test: bool) -> Result<Value, String> {
     touch(dir.join("viewer"), &VIEWER);
     if mic_test {
         touch(dir.join("mic-test"), &MIC);
+    }
+    if spectrum {
+        touch(dir.join("spectrum"), &SPECTRUM);
     }
     let text = std::fs::read(dir.join("state.json")).map_err(|e| e.to_string())?;
     serde_json::from_slice(&text).map_err(|e| e.to_string())
@@ -826,7 +834,8 @@ fn core_log_tail(lines: usize) -> String {
     let read = |name: &str| std::fs::read(dir.join(name)).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
     let text = read("core.log.1") + &read("core.log");
     let all: Vec<&str> = text.lines().collect();
-    all[all.len().saturating_sub(lines)..].join("\n")
+    let crash = read("crash.log");
+    all[all.len().saturating_sub(lines)..].join("\n") + if crash.is_empty() { "" } else { "\nlast crash: " } + &crash
 }
 
 fn redact_home(text: &str) -> String {
@@ -1031,7 +1040,7 @@ fn hand_over(msg: &str) -> bool {
 
 /// Switches for a key bound in the desktop's own settings, where the shortcut portal is missing
 /// (X11, Sway, COSMIC, GNOME before 48), and for scripts.
-const COMMANDS: [&str; 5] = ["--toggle-mute", "--mute", "--unmute", "--toggle-autopilot", "--quit"];
+const COMMANDS: [&str; 7] = ["--toggle-mute", "--mute", "--unmute", "--toggle-autopilot", "--chatmix-game", "--chatmix-chat", "--quit"];
 
 fn run_command(cmd: &str) {
     let done = match cmd {
@@ -1039,6 +1048,8 @@ fn run_command(cmd: &str) {
         "--mute" => key_mute(|_| true),
         "--unmute" => key_mute(|_| false),
         "--toggle-autopilot" => update_config(|c| c["auto"] = Value::Bool(!c["auto"].as_bool().unwrap_or(true))),
+        "--chatmix-game" => step_chatmix(-10.0),
+        "--chatmix-chat" => step_chatmix(10.0),
         _ => Ok(()),
     };
     if let Err(e) = done {
@@ -1095,6 +1106,19 @@ fn stop_core() {
 
 /// German for German locales, English for everyone else. The UI gets the same choice.
 fn german() -> bool {
+    // the language picked in the settings wins over the system's
+    german_in(&get_config().unwrap_or(Value::Null))
+}
+
+fn german_in(cfg: &Value) -> bool {
+    match cfg["lang"].as_str() {
+        Some("de") => true,
+        Some("en") => false,
+        _ => system_german(),
+    }
+}
+
+fn system_german() -> bool {
     ["LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"].iter().filter_map(|v| std::env::var(v).ok()).find(|v| !v.is_empty()).is_some_and(|v| v.starts_with("de"))
 }
 
@@ -1102,8 +1126,9 @@ fn tr(de: &'static str, en: &'static str) -> &'static str {
     if german() { de } else { en }
 }
 
-fn lang_script() -> &'static str {
-    tr("window.MIXPILOT_LANG = 'de';", "window.MIXPILOT_LANG = 'en';")
+/// The system's language goes along for "Sprache: System" in the settings.
+fn lang_script() -> String {
+    format!("window.MIXPILOT_LANG = '{}'; window.MIXPILOT_SYS_LANG = '{}';", tr("de", "en"), if system_german() { "de" } else { "en" })
 }
 
 /// GNOME without the AppIndicator extension (Fedora, Arch, Debian) has no tray host.
@@ -1170,8 +1195,105 @@ fn notify_mute(muted: bool) {
     }
 }
 
-fn toggle_mic_mute() {
-    let _ = key_mute(|on| !on);
+/// ChatMix from a key or a command, in steps of 10. Negative is more Game.
+// ponytail: an open window takes the new value over within a second (pollConfig); a save from it
+// in that second wins. Route ChatMix through its own command like `set_auto` if that ever bites.
+fn step_chatmix(by: f64) -> Result<(), String> {
+    update_config(|c| c["chatmix"] = serde_json::json!((c["chatmix"].as_f64().unwrap_or(0.0) + by).clamp(-100.0, 100.0)))
+}
+
+fn on_hotkey(id: &str) {
+    let _ = match id {
+        "chatmix-game" => step_chatmix(-10.0),
+        "chatmix-chat" => step_chatmix(10.0),
+        _ => key_mute(|on| !on),
+    };
+}
+
+/// The desktop's own file dialog, through the portal inside a sandbox. Waits for the user.
+fn pick_file(app: &AppHandle, save: bool) -> Option<PathBuf> {
+    use gtk::prelude::*;
+    let (tx, rx) = std::sync::mpsc::channel();
+    let a = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let parent = a.get_webview_window("main").and_then(|w| w.gtk_window().ok());
+        let title = if save { tr("Einstellungen exportieren", "Export settings") } else { tr("Einstellungen importieren", "Import settings") };
+        let action = if save { gtk::FileChooserAction::Save } else { gtk::FileChooserAction::Open };
+        let d = gtk::FileChooserNative::new(Some(title), parent.as_ref(), action, None, None);
+        let json = gtk::FileFilter::new();
+        json.set_name(Some(tr("Mixpilot-Einstellungen (*.json)", "Mixpilot settings (*.json)")));
+        json.add_pattern("*.json");
+        json.add_pattern("*.JSON");
+        d.add_filter(json);
+        let all = gtk::FileFilter::new();
+        all.set_name(Some(tr("Alle Dateien", "All files")));
+        all.add_pattern("*");
+        d.add_filter(all);
+        if save {
+            d.set_current_name("mixpilot.json");
+            d.set_do_overwrite_confirmation(true);
+        }
+        let picked = (d.run() == gtk::ResponseType::Accept).then(|| d.filename()).flatten();
+        let _ = tx.send(picked);
+    });
+    rx.recv().ok().flatten()
+}
+
+/// Replaces the whole settings file, for import and reset.
+fn replace_config(cfg: &Value) -> Result<(), String> {
+    let _lock = CONFIG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    write_config(cfg)?;
+    if let Some(sync) = TRAY_SYNC.get() {
+        sync(cfg);
+    }
+    Ok(())
+}
+
+/// false: the user closed the dialog.
+#[tauri::command(async)]
+fn export_config(app: AppHandle) -> Result<bool, String> {
+    let Some(mut to) = pick_file(&app, true) else { return Ok(false) };
+    if to.extension().is_none() {
+        to.set_extension("json");
+    }
+    // read first: copying onto the settings file itself would empty it
+    let text = std::fs::read(config_path()).map_err(|e| e.to_string())?;
+    std::fs::write(to, text).map(|_| true).map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+fn import_config(app: AppHandle) -> Result<bool, String> {
+    let Some(from) = pick_file(&app, false) else { return Ok(false) };
+    // a settings file is a few kB; anything big is the wrong file
+    if std::fs::metadata(&from).map_err(|e| e.to_string())?.len() > 1 << 20 {
+        return Err(tr("Das ist keine Mixpilot-Einstellungsdatei.", "This is not a Mixpilot settings file.").into());
+    }
+    let mut cfg: Value = std::fs::read_to_string(from).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(Value::Null);
+    // every Mixpilot file has the channels; the core fills in whatever else is missing
+    if !cfg.is_object() || !cfg["game"].is_object() {
+        return Err(tr("Das ist keine Mixpilot-Einstellungsdatei.", "This is not a Mixpilot settings file.").into());
+    }
+    if let Some(o) = cfg.as_object_mut() {
+        o.remove("config_reset");
+        o.insert("mic_hotkey".into(), hotkey::on().into());
+    }
+    replace_config(&cfg).map(|_| true)
+}
+
+/// Back to the state of a first start. The defaults come from the core, the only place that has them.
+#[tauri::command(async)]
+fn reset_config() -> Result<(), String> {
+    let core = core_binary().ok_or("mixpilot-core not found")?;
+    // with a limit: a core from before this option would start up instead of answering
+    let out = output_within(Command::new(core).arg("--default-config"), CMD_LIMIT).map_err(|e| e.to_string())?;
+    let cfg: Value = serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())?;
+    if !cfg.is_object() {
+        return Err("no defaults from the core".into());
+    }
+    if hotkey::on() {
+        hotkey::send(hotkey::Cmd::Off)?;
+    }
+    replace_config(&cfg)
 }
 
 /// The window's way out of a mute when there is neither a tray nor a push-to-mute key.
@@ -1208,6 +1330,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         &[&open, &PredefinedMenuItem::separator(app)?, &auto, &mute, &PredefinedMenuItem::separator(app)?, &bug, &quit],
     )?;
     let (auto2, mute2) = (auto.clone(), mute.clone());
+    let texts = [(open.clone(), "Mixpilot öffnen", "Open Mixpilot"), (bug.clone(), "Fehler melden", "Report a bug"), (quit.clone(), "Beenden", "Quit")];
     // simplified logo: the full app icon blurs at 22 px
     let tray_icon = tauri::include_image!("icons/tray.png");
     let tray = TrayIconBuilder::with_id("mixpilot").tooltip("Mixpilot").icon(tray_icon.clone()).menu(&menu).show_menu_on_left_click(true);
@@ -1245,6 +1368,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let normal = Some(tray_icon);
     let muted_icon = tauri::include_image!("icons/tray-muted.png");
     let shown = std::sync::Mutex::new((true, false));
+    let shown_german = std::sync::Mutex::new(german_in(&cfg));
     let sync = move |c: &Value| {
         let now = (c.pointer("/auto").and_then(Value::as_bool).unwrap_or(true), c.pointer("/mic/mute").and_then(Value::as_bool).unwrap_or(false));
         let mut shown = shown.lock().unwrap_or_else(|e| e.into_inner());
@@ -1255,6 +1379,15 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                 let _ = tray.set_icon(if now.1 { Some(muted_icon.clone()) } else { normal.clone() });
             }
             *shown = now;
+        }
+        let de = german_in(c);
+        let mut was = shown_german.lock().unwrap_or_else(|e| e.into_inner());
+        if de != *was {
+            for (item, german, english) in &texts {
+                let _ = item.set_text(if de { *german } else { *english });
+            }
+            let _ = mute.set_text(if de { "Mikrofon stumm" } else { "Mute microphone" });
+            *was = de;
         }
     };
     sync(&cfg);
@@ -1323,14 +1456,23 @@ fn main() {
             mic_test_play,
             set_hotkey,
             change_hotkey,
+            export_config,
+            import_config,
+            reset_config,
             quit_app
         ])
         .on_window_event(|w, e| {
             // without a tray icon or a host showing it there is no way back to a hidden window: minimize instead
-            if let tauri::WindowEvent::CloseRequested { api, .. } = e
-                && w.label() == "main"
-                && !(TRAY_BUILT.load(std::sync::atomic::Ordering::Relaxed) && tray_available())
-            {
+            let tauri::WindowEvent::CloseRequested { api, .. } = e else { return };
+            if w.label() != "main" {
+                return;
+            }
+            // "Beim Schließen: Beenden" in the settings
+            if get_config().is_ok_and(|c| c["close_quits"] == true) {
+                api.prevent_close();
+                let app = w.app_handle().clone();
+                std::thread::spawn(move || quit_app(app));
+            } else if !(TRAY_BUILT.load(std::sync::atomic::Ordering::Relaxed) && tray_available()) {
                 api.prevent_close();
                 let _ = w.minimize();
             }
@@ -1349,7 +1491,7 @@ fn main() {
             refresh_autostart();
             listen(handle.clone());
             let restore = get_config().ok().and_then(|c| c["mic_hotkey"].as_bool()).unwrap_or(false);
-            hotkey::start(restore, toggle_mic_mute);
+            hotkey::start(restore, on_hotkey);
             if !background {
                 show_window(&handle);
             }

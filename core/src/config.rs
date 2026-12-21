@@ -67,8 +67,7 @@ pub struct Rule {
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(default)]
 pub struct Mic {
-    /// 0..=200 %, see dsp::mic_gain
-    pub gain: f32,
+    pub level: Option<u32>,
     pub mute: bool,
     /// "off" | "normal" | "strong"
     pub noise: String,
@@ -84,7 +83,16 @@ pub struct Mic {
 
 impl Default for Mic {
     fn default() -> Self {
-        Self { gain: 100.0, mute: false, noise: "normal".into(), agc: true, gate: true, voice: "natural".into(), monitor: false, deess: "normal".into() }
+        Self { level: None, mute: false, noise: "normal".into(), agc: true, gate: true, voice: "natural".into(), monitor: false, deess: "normal".into() }
+    }
+}
+
+impl Config {
+    pub fn mic_for(&self, device: &str) -> Mic {
+        match self.mic_devices.get(device) {
+            Some(m) => Mic { mute: self.mic.mute, monitor: self.mic.monitor, ..m.clone() },
+            None => Mic { level: None, ..self.mic.clone() },
+        }
     }
 }
 
@@ -132,11 +140,16 @@ pub struct Config {
     pub eq_presets: HashMap<String, Vec<f32>>,
     /// built-in presets the user tuned, key -> 10 bands in dB; missing means as shipped
     pub eq_edits: HashMap<String, Vec<f32>>,
+    /// off bypasses every channel's preset
+    pub eq_on: bool,
+    /// dB on every channel before the mix, -12..=6
+    pub preamp: f32,
     /// node.name of the hardware sink, empty = system default
     pub output: String,
     /// node.name of the microphone, empty = system default source
     pub input: String,
     pub mic: Mic,
+    pub mic_devices: HashMap<String, Mic>,
     /// noise suppression on what the others send in Chat
     pub chat_denoise: bool,
     /// lower Game, Media and Music while someone talks in Chat
@@ -166,9 +179,12 @@ impl Default for Config {
             auto_volume: "off".into(),
             eq_presets: HashMap::new(),
             eq_edits: HashMap::new(),
+            eq_on: true,
+            preamp: 0.0,
             output: String::new(),
             input: String::new(),
             mic: Mic::default(),
+            mic_devices: HashMap::new(),
             chat_denoise: false,
             ducking: true,
             duck_db: 12.0,
@@ -393,6 +409,17 @@ pub fn load_or_create(path: &Path) -> Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_microphone_keeps_its_own_settings() {
+        let c = parse(r#"{"mic":{"voice":"podcast","level":40,"mute":true,"monitor":true},
+            "mic_devices":{"usb-headset":{"voice":"natural","level":90,"noise":"off","mute":false,"monitor":false}}}"#).unwrap();
+        let headset = c.mic_for("usb-headset");
+        assert_eq!((headset.voice.as_str(), headset.level, headset.noise.as_str()), ("natural", Some(90), "off"));
+        assert!(headset.mute && headset.monitor, "mute and monitoring belong to the user, not the device");
+        let other = c.mic_for("analog-jack");
+        assert_eq!((other.voice.as_str(), other.level), ("podcast", None), "a microphone without settings of its own uses the general ones, never their level");
+    }
 
     #[test]
     fn local_time_follows_a_changed_zone() {

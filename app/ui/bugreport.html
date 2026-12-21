@@ -5,12 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Fehler melden</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style-alt.css" id="look-css" media="not all">
+<script src="look.js"></script>
 </head>
 <body class="dialog-page">
 <div class="app">
   <div class="titlebar" data-tauri-drag-region>
     <div class="brand" data-tauri-drag-region>
-      <svg width="22" height="22" viewBox="0 0 512 512" aria-hidden="true" data-tauri-drag-region><rect x="16" y="16" width="480" height="480" rx="116" class="logo-bg"></rect><g class="logo-segs"><path d="M144.2 349.8 A146 146 0 0 1 118.8 305.9" class="lg-low"></path><path d="M112.2 281.4 A146 146 0 0 1 112.2 230.6" class="lg-low"></path><path d="M118.8 206.1 A146 146 0 0 1 144.2 162.2" class="lg-low"></path><path d="M162.2 144.2 A146 146 0 0 1 206.1 118.8" class="lg-mid"></path><path d="M230.6 112.2 A146 146 0 0 1 281.4 112.2" class="lg-mid"></path><path d="M305.9 118.8 A146 146 0 0 1 349.8 144.2" class="lg-hi"></path><path d="M367.8 162.2 A146 146 0 0 1 393.2 206.1" class="lg-off"></path><path d="M399.8 230.6 A146 146 0 0 1 399.8 281.4" class="lg-off"></path><path d="M393.2 305.9 A146 146 0 0 1 367.8 349.8" class="lg-off"></path></g><circle cx="256" cy="256" r="84" class="logo-knob"></circle><line x1="268.9" y1="240.7" x2="295.9" y2="208.5" class="logo-ptr"></line></svg>
+      <svg width="22" height="22" viewBox="56 34 400 400" aria-hidden="true" data-tauri-drag-region><g class="logo-segs"><path d="M130.4 371.4 A164 164 0 0 1 101.9 322.1" class="lg-low"></path><path d="M94.5 294.5 A164 164 0 0 1 94.5 237.5" class="lg-low"></path><path d="M101.9 209.9 A164 164 0 0 1 130.4 160.6" class="lg-low"></path><path d="M150.6 140.4 A164 164 0 0 1 199.9 111.9" class="lg-mid"></path><path d="M227.5 104.5 A164 164 0 0 1 284.5 104.5" class="lg-mid"></path><path d="M312.1 111.9 A164 164 0 0 1 361.4 140.4" class="lg-hi"></path><path d="M381.6 160.6 A164 164 0 0 1 410.1 209.9" class="lg-off"></path><path d="M417.5 237.5 A164 164 0 0 1 417.5 294.5" class="lg-off"></path><path d="M410.1 322.1 A164 164 0 0 1 381.6 371.4" class="lg-off"></path></g><circle cx="256" cy="266" r="94" class="logo-knob"></circle><g class="logo-metal"><defs><linearGradient id="lm-r" x1="0.2" y1="0" x2="0.8" y2="1"><stop offset="0" stop-color="#b9bcc2"></stop><stop offset="0.45" stop-color="#3a3d42"></stop><stop offset="1" stop-color="#0c0d0e"></stop></linearGradient><radialGradient id="lm-f"><stop offset="0" stop-color="#232427"></stop><stop offset="1" stop-color="#0e0f10"></stop></radialGradient><filter id="lm-b" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="9"></feGaussianBlur></filter><filter id="lm-s" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="12"></feGaussianBlur></filter><clipPath id="lm-c"><circle cx="256" cy="266" r="86"></circle></clipPath></defs><ellipse cx="256" cy="282" rx="92" ry="90" fill="#000" opacity="0.6" filter="url(#lm-s)"></ellipse><circle cx="256" cy="266" r="94" fill="url(#lm-r)"></circle><circle cx="256" cy="266" r="86" fill="url(#lm-f)"></circle><g clip-path="url(#lm-c)"><g fill="#fff" opacity="0.2" filter="url(#lm-b)"><path d="M256 266 L146.4 217.2 L188.9 166.5 Z"></path><path d="M256 266 L365.6 314.8 L323.1 365.5 Z"></path></g><g fill="#fff" opacity="0.08" filter="url(#lm-b)"><path d="M256 266 L304.8 156.4 L355.5 198.9 Z"></path><path d="M256 266 L207.2 375.6 L156.5 333.1 Z"></path></g></g></g><line x1="270.1" y1="249.1" x2="301.0" y2="212.4" class="logo-ptr"></line></svg>
       <span class="name" data-tauri-drag-region>Fehler melden</span>
     </div>
     <div class="win-btns">
@@ -21,6 +23,7 @@
   <main class="bug">
     <form id="form" novalidate>
       <p class="hint">Danke, dass du hilfst, Mixpilot besser zu machen. Beschreib kurz, was passiert ist und was du erwartet hättest.</p>
+      <section class="card sec"><h2 class="title">Bericht</h2>
       <label class="lbl" for="desc">Was ist passiert?</label>
       <textarea id="desc" rows="4" aria-describedby="desc-hint" placeholder="Zum Beispiel: Nach dem Einstecken des Headsets ist der Chat-Kanal stumm, obwohl Discord läuft."></textarea>
       <p class="hint" id="desc-hint">Mindestens 5 Zeichen hier oder beim Wunsch, dann lässt sich der Bericht senden.</p>
@@ -29,10 +32,14 @@
         <label class="lbl" for="errors">Fehlermeldungen</label>
         <textarea id="errors" rows="3" class="mono-area" placeholder="Text aus einer Fehlermeldung, falls vorhanden"></textarea>
       </div>
+      </section>
+      <section class="card sec"><h2 class="title">Wunsch und Kontakt</h2>
       <label class="lbl" for="wish">Was wünschst du dir an Mixpilot, was soll dazukommen? (optional)</label>
       <textarea id="wish" rows="2" placeholder="Zum Beispiel: ein eigener Kanal für Musik oder ein Preset für Streams."></textarea>
       <label class="lbl" for="email">Deine E-Mail für Rückfragen (optional)</label>
       <input type="email" id="email" class="text" placeholder="name@beispiel.de" autocomplete="email">
+      </section>
+      <section class="card sec"><h2 class="title">Anhänge</h2>
       <div class="group">
         <div class="rule"><div><span class="title small">Systeminfos anhängen</span><p class="hint">Version, Distribution, Wayland oder X11, PipeWire, gewählte Geräte</p></div>
           <button type="button" id="info" class="switch" role="switch" aria-checked="false" aria-label="Systeminfos anhängen"><span></span></button></div>
@@ -40,6 +47,7 @@
           <button type="button" id="log" class="switch" role="switch" aria-checked="false" aria-label="Protokoll anhängen"><span></span></button></div>
       </div>
       <details class="preview"><summary>Was genau mitgeschickt wird</summary><pre id="preview"></pre></details>
+      </section>
       <p class="hint" id="privacy" hidden>Der Bericht geht über einen Server des Entwicklers bei Cloudflare an den Formulardienst Web3Forms und von dort per E-Mail an den Entwickler. Deine IP-Adresse wird dabei nicht gespeichert, nur ein Prüfwert für eine Stunde gegen Spam. Er wird nicht veröffentlicht.</p>
     </form>
 

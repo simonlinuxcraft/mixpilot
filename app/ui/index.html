@@ -5,15 +5,27 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mixpilot</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style-alt.css" id="look-css" media="not all">
+<script src="look.js"></script>
 </head>
 <body>
 <div class="app">
   <div class="titlebar" data-tauri-drag-region>
     <div class="brand" data-tauri-drag-region>
-      <svg width="26" height="26" viewBox="0 0 512 512" aria-hidden="true" data-tauri-drag-region><rect x="16" y="16" width="480" height="480" rx="116" class="logo-bg"></rect><g class="logo-segs"><path d="M144.2 349.8 A146 146 0 0 1 118.8 305.9" class="lg-low"></path><path d="M112.2 281.4 A146 146 0 0 1 112.2 230.6" class="lg-low"></path><path d="M118.8 206.1 A146 146 0 0 1 144.2 162.2" class="lg-low"></path><path d="M162.2 144.2 A146 146 0 0 1 206.1 118.8" class="lg-mid"></path><path d="M230.6 112.2 A146 146 0 0 1 281.4 112.2" class="lg-mid"></path><path d="M305.9 118.8 A146 146 0 0 1 349.8 144.2" class="lg-hi"></path><path d="M367.8 162.2 A146 146 0 0 1 393.2 206.1" class="lg-off"></path><path d="M399.8 230.6 A146 146 0 0 1 399.8 281.4" class="lg-off"></path><path d="M393.2 305.9 A146 146 0 0 1 367.8 349.8" class="lg-off"></path></g><circle cx="256" cy="256" r="84" class="logo-knob"></circle><line x1="268.9" y1="240.7" x2="295.9" y2="208.5" class="logo-ptr"></line></svg>
+      <svg width="26" height="26" viewBox="56 34 400 400" aria-hidden="true" data-tauri-drag-region><g class="logo-segs"><path d="M130.4 371.4 A164 164 0 0 1 101.9 322.1" class="lg-low"></path><path d="M94.5 294.5 A164 164 0 0 1 94.5 237.5" class="lg-low"></path><path d="M101.9 209.9 A164 164 0 0 1 130.4 160.6" class="lg-low"></path><path d="M150.6 140.4 A164 164 0 0 1 199.9 111.9" class="lg-mid"></path><path d="M227.5 104.5 A164 164 0 0 1 284.5 104.5" class="lg-mid"></path><path d="M312.1 111.9 A164 164 0 0 1 361.4 140.4" class="lg-hi"></path><path d="M381.6 160.6 A164 164 0 0 1 410.1 209.9" class="lg-off"></path><path d="M417.5 237.5 A164 164 0 0 1 417.5 294.5" class="lg-off"></path><path d="M410.1 322.1 A164 164 0 0 1 381.6 371.4" class="lg-off"></path></g><circle cx="256" cy="266" r="94" class="logo-knob"></circle><g class="logo-metal"><defs><linearGradient id="lm-r" x1="0.2" y1="0" x2="0.8" y2="1"><stop offset="0" stop-color="#b9bcc2"></stop><stop offset="0.45" stop-color="#3a3d42"></stop><stop offset="1" stop-color="#0c0d0e"></stop></linearGradient><radialGradient id="lm-f"><stop offset="0" stop-color="#232427"></stop><stop offset="1" stop-color="#0e0f10"></stop></radialGradient><filter id="lm-b" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="9"></feGaussianBlur></filter><filter id="lm-s" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="12"></feGaussianBlur></filter><clipPath id="lm-c"><circle cx="256" cy="266" r="86"></circle></clipPath></defs><ellipse cx="256" cy="282" rx="92" ry="90" fill="#000" opacity="0.6" filter="url(#lm-s)"></ellipse><circle cx="256" cy="266" r="94" fill="url(#lm-r)"></circle><circle cx="256" cy="266" r="86" fill="url(#lm-f)"></circle><g clip-path="url(#lm-c)"><g fill="#fff" opacity="0.2" filter="url(#lm-b)"><path d="M256 266 L146.4 217.2 L188.9 166.5 Z"></path><path d="M256 266 L365.6 314.8 L323.1 365.5 Z"></path></g><g fill="#fff" opacity="0.08" filter="url(#lm-b)"><path d="M256 266 L304.8 156.4 L355.5 198.9 Z"></path><path d="M256 266 L207.2 375.6 L156.5 333.1 Z"></path></g></g></g><line x1="270.1" y1="249.1" x2="301.0" y2="212.4" class="logo-ptr"></line></svg>
       <h1 class="name" data-tauri-drag-region>MIXPILOT</h1>
-      <span class="sub" data-tauri-drag-region>Ton für alles, ohne Studio-Diplom</span>
     </div>
+  <nav class="tabs" data-tauri-drag-region>
+    <div class="tablist" role="tablist" aria-label="Bereiche">
+      <button class="tab" id="tabbtn-mixer" data-tab="mixer" role="tab" aria-selected="true" aria-controls="tab-mixer">Mixer</button>
+      <button class="tab" id="tabbtn-sound" data-tab="sound" role="tab" aria-selected="false" aria-controls="tab-sound" tabindex="-1">Sound</button>
+      <button class="tab" id="tabbtn-mic" data-tab="mic" role="tab" aria-selected="false" aria-controls="tab-mic" tabindex="-1">Mikrofon</button>
+      <button class="tab" id="tabbtn-auto" data-tab="auto" role="tab" aria-selected="false" aria-controls="tab-auto" tabindex="-1">Autopilot</button>
+    </div>
+    <span class="spacer" data-tauri-drag-region></span>
+    <label class="field inline" title="Ausgabe"><svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15v-3a8 8 0 0 1 16 0v3M4 14h3v6H6a2 2 0 0 1-2-2zM20 14h-3v6h1a2 2 0 0 0 2-2z"></path></svg><select id="output" class="output-select" aria-label="Ausgabe"></select></label>
+    <label class="field inline" title="Eingabe"><svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"></path></svg><select id="input" class="input-select" aria-label="Eingabe"></select></label>
+  </nav>
     <span id="core-status" class="core-status" aria-live="polite"></span>
     <div class="pill" title="Autopilot: Apps automatisch einsortieren, Ducking und Nachtmodus. Aus = alles bleibt, wie du es einstellst.">
       <span id="led" class="led"></span>
@@ -23,14 +35,8 @@
     </div>
     <button id="start-core" class="btn small" hidden>Audio-Kern starten</button>
     <div class="win-btns">
-      <button id="about-btn" class="tb-btn" title="Über Mixpilot" aria-label="Über Mixpilot">
-        <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 11v6M12 7.5v.01"></path></svg>
-      </button>
-      <button id="support" class="tb-btn heart" title="Mixpilot unterstützen" aria-label="Mixpilot unterstützen">
-        <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.6-9.2C.8 8.2 2.9 4.5 6.6 4.5c2.1 0 3.6 1.1 4.4 2.5.8-1.4 2.3-2.5 4.4-2.5 3.7 0 5.8 3.7 4.2 7.3C19.5 16.4 12 21 12 21z"></path></svg>
-      </button>
-      <button id="bug" class="tb-btn" title="Fehler melden" aria-label="Fehler melden">
-        <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7a4 4 0 0 1 8 0M7 10h10v5a5 5 0 0 1-10 0zM12 10v10M4 13h3M17 13h3M5 8l2.5 2M19 8l-2.5 2M5 19l2.5-2M19 19l-2.5-2"></path></svg>
+      <button id="settings-btn" class="tb-btn" title="Einstellungen" aria-label="Einstellungen" aria-pressed="false" aria-controls="tab-settings">
+        <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"></path></svg>
       </button>
       <span class="tb-sep" aria-hidden="true"></span>
       <button id="win-min" class="tb-btn" title="Minimieren" aria-label="Minimieren"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 7h10"></path></svg></button>
@@ -38,156 +44,236 @@
       <button id="win-close" class="tb-btn close" title="Schließen, Mixpilot läuft im Hintergrund weiter" aria-label="Schließen"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M3 3l8 8M11 3l-8 8"></path></svg></button>
     </div>
   </div>
-  <nav class="tabs">
-    <div class="tablist" role="tablist" aria-label="Bereiche">
-      <button class="tab" id="tabbtn-mixer" data-tab="mixer" role="tab" aria-selected="true" aria-controls="tab-mixer">Mixer</button>
-      <button class="tab" id="tabbtn-sound" data-tab="sound" role="tab" aria-selected="false" aria-controls="tab-sound" tabindex="-1">Sound</button>
-      <button class="tab" id="tabbtn-mic" data-tab="mic" role="tab" aria-selected="false" aria-controls="tab-mic" tabindex="-1">Mikrofon</button>
-      <button class="tab" id="tabbtn-auto" data-tab="auto" role="tab" aria-selected="false" aria-controls="tab-auto" tabindex="-1">Automatik</button>
-    </div>
-    <span class="spacer"></span>
-    <label class="field inline">Ausgabe<select id="output" class="output-select"></select></label>
-    <label class="field inline">Eingabe<select id="input" class="input-select"></select></label>
-  </nav>
 
   <main>
     <p id="error" class="error" role="alert" hidden></p>
 
-    <section id="tab-mixer" class="page" role="tabpanel" aria-labelledby="tabbtn-mixer">
-      <div class="strips" id="strips"></div>
-      <div class="cols">
-        <div class="card grow">
-          <div class="card-head"><h2 class="label">CHATMIX</h2><span id="cm-text" class="mono"></span></div>
-          <div class="row">
-            <span class="end">Game</span>
-            <input id="chatmix" class="hz" type="range" min="-100" max="100" step="1" aria-label="ChatMix zwischen Game und Chat">
-            <span class="end right">Chat</span>
+    <section id="tab-mixer" class="page mixer" role="tabpanel" aria-labelledby="tabbtn-mixer">
+        <div class="pair">
+          <div class="pair-strips" id="pair-strips"></div>
+          <div class="cm">
+            <div class="cm-side"><span class="cm-name">Game</span><span id="cm-game" class="mono"></span></div>
+            <div class="cm-mid">
+              <h2 class="label">CHATMIX</h2>
+              <div class="cm-track"><span id="cm-fill" class="cm-fill"></span><input id="chatmix" class="hz" type="range" min="-100" max="100" step="1" aria-label="ChatMix zwischen Game und Chat"></div>
+            </div>
+            <div class="cm-side r"><span class="cm-name">Chat</span><span id="cm-chat" class="mono"></span></div>
           </div>
-          <p class="hint">Ein Regler statt zwei: schiebt die Balance zwischen Spiel und Sprach-Chat.</p>
         </div>
-        <div class="card grow2">
-          <h2 class="label">AUTOPILOT HAT GERADE</h2>
-          <ul id="events" class="events"></ul>
-        </div>
+      <div class="rest">
+      <div class="strips" id="strips"></div>
+      <div class="lastline">
+        <span id="last-time" class="mono"></span>
+        <span id="last-event"></span>
+        <button id="add-channel" class="btn small primary add-ch"><span class="plus" aria-hidden="true">+</span>Kanal hinzufügen</button>
+        <button id="to-history" class="linkbtn">Verlauf</button>
+      </div>
       </div>
     </section>
 
     <section id="tab-sound" class="page" role="tabpanel" aria-labelledby="tabbtn-sound" hidden>
-      <div class="grid">
-        <div class="card">
-          <div class="card-head"><h2 class="title">Bass Boost</h2>
-            <span class="head-right"><input id="bass-value"><button id="bass-on" class="switch" role="switch" aria-checked="false" aria-label="Bass Boost"><span></span></button></span>
-          </div>
-          <input id="bass" class="hz" type="range" min="0" max="100" step="1" aria-label="Bass Boost Stärke">
-          <p class="hint" id="bass-text"></p>
+      <div class="card eqcard">
+        <div class="card-head eq-head">
+          <h2 class="title">Equalizer <span id="eq-name" class="muted"></span></h2>
+          <button id="eq-on" class="switch" role="switch" aria-checked="true" aria-label="Equalizer"><span></span></button>
+          <div class="eq-tools" id="eq-presets" role="group" aria-label="EQ-Presets"></div>
+          <span class="spacer"></span>
+          <label class="pre" for="preamp-range" title="Hebt oder senkt alle Kanäle vor dem Mischen. Der Limiter fängt ab, was dabei zu laut wird.">Vorverst.</label>
+          <input id="preamp-range" class="hz small" type="range" min="-12" max="6" step="0.5">
+          <input id="preamp">
+          <button id="eq-dec" class="btn small" aria-label="Gewähltes Band 0,5 dB leiser">−</button>
+          <span id="eq-sel" class="mono"></span>
+          <button id="eq-inc" class="btn small" aria-label="Gewähltes Band 0,5 dB lauter">+</button>
+          <button id="eq-reset" class="btn small">Zurücksetzen</button>
         </div>
-        <div class="card">
-          <h2 class="title">Auto-Lautstärke</h2>
-          <div class="seg" id="autovol" role="group" aria-label="Auto-Lautstärke"></div>
-          <p class="hint" id="autovol-text"></p>
-          <div class="card-head line"><h3 class="title small">Chat entrauschen</h3>
-            <button id="chat-denoise" class="switch" role="switch" aria-checked="false" aria-label="Chat entrauschen"><span></span></button>
-          </div>
-          <p class="hint">Nimmt Lüfter und Tastatur der anderen aus dem Chat-Kanal. Er spielt dann 10 ms später.</p>
+        <div class="eq-regions" aria-hidden="true"><span>Tiefbass</span><span>Bass</span><span>Mitten</span><span>Präsenz</span><span>Höhen</span></div>
+        <div class="eq-plot">
+          <div class="eq-axis" id="eq-axis" aria-hidden="true"></div>
+          <div class="eq-chart" id="eq-chart" aria-hidden="true"></div>
         </div>
-        <div class="card">
-          <div class="card-head"><h2 class="title">Gehörschutz</h2>
-            <button id="limiter" class="switch" role="switch" aria-checked="true" aria-label="Gehörschutz"><span></span></button>
-          </div>
-          <p class="hint">Limiter fängt plötzliche Knalle und Pegelspitzen ab.</p>
-          <div class="card-head line"><h3 class="title small">Stimmen klarer</h3>
-            <button id="clarity" class="switch" role="switch" aria-checked="false" aria-label="Stimmen klarer"><span></span></button>
-          </div>
-          <p class="hint">Hebt Sprache um 3 kHz leicht an, gut für Filme und Streams.</p>
-        </div>
+        <div class="bands" id="bands"></div>
       </div>
-      <div class="card">
-        <div class="card-head wrap eq-head">
-          <h2 class="title">Presets <span id="eq-name" class="muted"></span></h2>
-          <p class="hint" id="eq-used"></p>
-        </div>
-        <div class="chips" id="eq-presets" role="group" aria-label="EQ-Presets"></div>
-        <div class="bands-scroll"><div class="eqgrid" id="eq-grid" aria-hidden="true"></div><div class="bands" id="bands"></div></div>
+      <div class="card fx">
+        <div class="fxcol" id="fx-bass"><h3 class="title small">Bassanhebung</h3>
+          <div class="fxrow"><button id="bass-on" class="switch" role="switch" aria-checked="false" aria-label="Bassanhebung"><span></span></button><input id="bass-value"></div></div>
+        <div class="fxcol" id="fx-autovol"><h3 class="title small">Lautstärkeausgleich</h3>
+          <div class="fxrow"><div class="seg small" id="autovol" role="group" aria-label="Lautstärkeausgleich"></div></div></div>
+        <div class="fxcol" title="Nimmt Lüfter und Tastatur der anderen aus dem Chat-Kanal. Er spielt dann 10 ms später."><h3 class="title small">Chat-Rauschfilter</h3>
+          <div class="fxrow"><button id="chat-denoise" class="switch" role="switch" aria-checked="false" aria-label="Chat-Rauschfilter"><span></span></button></div></div>
+        <div class="fxcol" title="Limiter fängt plötzliche Knalle und Pegelspitzen ab."><h3 class="title small">Limiter</h3>
+          <div class="fxrow"><button id="limiter" class="switch" role="switch" aria-checked="true" aria-label="Limiter"><span></span></button></div></div>
+        <div class="fxcol" title="Hebt Sprache um 3 kHz leicht an, gut für Filme und Streams."><h3 class="title small">Dialoganhebung</h3>
+          <div class="fxrow"><button id="clarity" class="switch" role="switch" aria-checked="false" aria-label="Dialoganhebung"><span></span></button></div></div>
       </div>
     </section>
 
     <section id="tab-mic" class="page" role="tabpanel" aria-labelledby="tabbtn-mic" hidden>
-      <div class="card">
-        <div class="card-head"><h2 class="label">MIKROFON <span id="mic-name"></span></h2><button class="mono mic-state" id="mic-state" title="Klicken hebt die Stummschaltung auf" disabled></button></div>
+      <div class="pagehead">
+        <h2 class="label">MIKROFON</h2>
+        <span id="mic-name" class="micname"></span>
+        <button class="mono mic-state" id="mic-state" title="Klicken hebt die Stummschaltung auf" disabled></button>
+        <span class="spacer"></span>
+        <p class="hint" id="default-mic-text"></p>
+        <button id="make-default" class="btn small primary">Als Standard-Mikrofon setzen</button>
+      </div>
+      <div class="well mic-well">
+        <div class="mic-meters">
         <div class="meter-row"><span class="meter-label" id="mic-in-label">Eingang</span><div class="hmeter" id="mic-in-meter" role="meter" aria-labelledby="mic-in-label" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div></div>
         <div class="meter-row"><span class="meter-label" id="mic-label">Nach Bearbeitung</span><div class="hmeter" id="mic-meter" role="meter" aria-labelledby="mic-label" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div></div>
-        <div class="card-head line">
-          <p class="hint" id="default-mic-text"></p>
-          <button id="mic-test" class="btn" title="Nimmt 5 Sekunden auf und spielt sie dir vor, so hören dich die anderen" aria-describedby="mic-test-desc">Mikrofon testen</button>
-          <span id="mic-test-desc" hidden>Nimmt 5 Sekunden auf und spielt sie dir vor, so hören dich die anderen</span>
-          <button id="make-default" class="btn primary">Als Standard-Mikrofon setzen</button>
+        </div>
+        <div class="mic-test">
+          <h3 class="label">Selbst hören</h3>
+          <button id="mic-test" class="btn primary" title="Nimmt 5 Sekunden auf und spielt sie dir vor, so hören dich die anderen" aria-describedby="mic-test-desc"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3"></path></svg><span id="mic-test-label">Mikrofon testen</span></button>
+          <span id="mic-test-desc" class="hint">5 s aufnehmen, dann anhören</span>
+          <div class="mic-live" title="Du hörst dich selbst im Kopfhörer, so wie die anderen dich hören."><span>Live mithören</span>
+            <button id="monitor" class="switch" role="switch" aria-checked="false" aria-label="Mithören"><span></span></button></div>
         </div>
       </div>
-      <div class="grid">
-        <div class="card">
-          <h2 class="title">Rauschunterdrückung</h2>
-          <div class="seg" id="noise" role="group" aria-label="Rauschunterdrückung"></div>
-          <p class="hint">Tastatur, Lüfter und Straße raus, Stimme bleibt.</p>
-          <div class="card-head line"><h3 class="title small">Noise Gate</h3>
-            <button id="gate" class="switch" role="switch" aria-checked="true" aria-label="Noise Gate"><span></span></button>
+      <div class="card chaincard">
+        <div class="card-head start"><h2 class="title">Signalweg</h2><p class="hint">In dieser Reihenfolge läuft deine Stimme durch Mixpilot</p></div>
+        <div class="chain">
+          <div class="chaincol">
+            <h3 class="title small"><b class="step">1</b>Eingangspegel</h3>
+            <div class="gainrow"><input id="mic-gain" class="hz" type="range" min="0" max="100" step="1" aria-label="Eingangspegel des Mikrofons"><input id="gain-text"></div>
+            <div class="card-head"><span class="title small">Pegelautomatik</span><button id="agc" class="switch" role="switch" aria-checked="true" aria-label="Pegelautomatik"><span></span></button></div>
+            <p class="hint" id="gain-hint" aria-live="polite"></p>
           </div>
-          <p class="hint">Sprechpausen werden still, auch Tippen und Klicken.</p>
-          <div class="card-head line"><h3 class="title small">S-Laute</h3>
-            <div class="seg small" id="deess" role="group" aria-label="Scharfe S-Laute entschärfen"></div>
+          <div class="chaincol">
+            <h3 class="title small"><b class="step">2</b>Rauschunterdrückung</h3>
+            <div class="seg small" id="noise" role="group" aria-label="Rauschunterdrückung"></div>
+            <p class="hint">Tastatur, Lüfter und Straße raus, Stimme bleibt.</p>
           </div>
-          <p class="hint">Entschärft scharfe S- und Zischlaute.</p>
+          <div class="chaincol">
+            <div class="card-head"><h3 class="title small"><b class="step">3</b>Noise Gate</h3><button id="gate" class="switch" role="switch" aria-checked="true" aria-label="Noise Gate"><span></span></button></div>
+            <p class="hint">Sprechpausen werden still, auch Tippen und Klicken.</p>
+          </div>
+          <div class="chaincol">
+            <h3 class="title small"><b class="step">4</b>De-Esser</h3>
+            <div class="seg small" id="deess" role="group" aria-label="De-Esser"></div>
+            <p class="hint">Entschärft scharfe S- und Zischlaute.</p>
+          </div>
+          <div class="chaincol">
+            <h3 class="title small"><b class="step">5</b>Stimm-Preset</h3>
+            <select id="voice" aria-label="Stimm-Preset"></select>
+            <p class="hint" id="voice-text"></p>
+          </div>
         </div>
-        <div class="card">
-          <div class="card-head"><h2 class="title">Verstärkung</h2><input id="gain-text"></div>
-          <input id="mic-gain" class="hz" type="range" min="0" max="200" step="1" aria-label="Mikrofon-Verstärkung">
-          <p class="hint" id="gain-hint" aria-live="polite">Beim Sprechen sollte "Eingang" fast bis ans rechte Ende reichen, aber nicht ganz.</p>
-          <div class="card-head"><h3 class="title small">Auto-Pegel</h3>
-            <button id="agc" class="switch" role="switch" aria-checked="true" aria-label="Auto-Pegel"><span></span></button>
-          </div>
-          <p class="hint">Gleichmäßig laut, ohne zu übersteuern.</p>
-          <div class="card-head line"><h3 class="title small">Mithören</h3>
-            <button id="monitor" class="switch" role="switch" aria-checked="false" aria-label="Mithören"><span></span></button>
-          </div>
-          <p class="hint">Du hörst dich selbst im Kopfhörer, so wie die anderen dich hören.</p>
+      </div>
+      <div class="barerow">
+        <div><div class="baretext"><h3 class="title small">Push-to-Mute</h3><p class="hint" id="hotkey-text"></p></div>
+          <button id="hotkey" class="btn small" aria-label="Taste für Push-to-Mute ändern"></button><button id="hotkey-on" class="switch" role="switch" aria-checked="false" aria-label="Push-to-Mute"><span></span></button></div>
+        <div title="Zeigt unten, was Mixpilot gerade am Mikrofon misst und regelt."><div class="baretext"><h3 class="title small">Diagnose</h3><p class="hint">Messwerte anzeigen</p></div>
+          <button id="diag" class="switch" role="switch" aria-checked="false" aria-label="Diagnose"><span></span></button></div>
+      </div>
+      <div class="diag" id="diag-text"></div>
+    </section>
+
+    <section id="tab-auto" class="page" role="tabpanel" aria-labelledby="tabbtn-auto" hidden>
+      <div class="pagehead">
+        <h2 class="label">AUTOPILOT</h2>
+        <span id="auto-count" class="mono count"></span>
+        <p class="hint grow-text" id="auto-note"></p>
+        <div class="rule profile"><h3 class="title small" id="profile-label" title="Ein Profil merkt sich Lautstärken und Stumm, das EQ-Preset je Kanal, ChatMix, Bass, Auto-Lautstärke und Stimmen klarer">Profil</h3>
+          <select id="profile" class="mini" aria-labelledby="profile-label"></select>
+          <input id="profile-name" class="chip-name" type="text" maxlength="20" spellcheck="false" placeholder="Name" aria-label="Name für das neue Profil" hidden></div>
+      </div>
+      <div class="cols">
+        <div class="card grow" id="rules-card">
+          <section class="card grp">
+          <h2 class="title">Lautstärke</h2>
+          <div class="rule"><div><h3 class="title small">Ducking</h3><p class="hint">Andere Kanäle
+            <select id="duck-db" class="mini" aria-label="Ducking-Stärke"></select> dB leiser, wenn im Chat gesprochen wird</p></div>
+            <button id="ducking" class="switch" role="switch" aria-checked="true" aria-label="Ducking"><span></span></button></div>
+          <div class="rule"><div><h3 class="title small">Lautstärkeausgleich <button class="pagelink" data-go="sound">Sound</button></h3><p class="hint">Gleicht Lautstärkesprünge zwischen Apps und Szenen aus</p></div>
+            <select id="auto-autovol" class="mini" aria-label="Lautstärkeausgleich"></select></div>
+          <div class="rule"><div><h3 class="title small">Limiter <button class="pagelink" data-go="sound">Sound</button></h3><p class="hint">Limiter fängt plötzliche Knalle und Pegelspitzen ab.</p></div>
+            <button id="auto-limiter" class="switch" role="switch" aria-checked="true" aria-label="Limiter"><span></span></button></div>
+          <div class="rule"><div><h3 class="title small">Nachtmodus</h3><p class="hint">Leiser und ohne Bass von
+            <select id="night-from" class="mini" aria-label="Nachtmodus ab"></select> bis <select id="night-to" class="mini" aria-label="Nachtmodus bis"></select> Uhr</p></div>
+            <button id="night" class="switch" role="switch" aria-checked="false" aria-label="Nachtmodus"><span></span></button></div>
+          </section>
+          <section class="card grp">
+          <h2 class="title sub">Mikrofon</h2>
+          <div class="rule"><div><h3 class="title small">Pegelautomatik <button class="pagelink" data-go="mic">Mikrofon</button></h3><p class="hint">Gleichmäßig laut, ohne zu übersteuern.</p></div>
+            <button id="auto-agc" class="switch" role="switch" aria-checked="true" aria-label="Pegelautomatik"><span></span></button></div>
+          <div class="rule"><div><h3 class="title small">Übersteuerungsschutz</h3><p class="hint">Senkt den Eingangspegel, wenn das Mikrofon übersteuert</p></div>
+            <span id="guard-state" class="always">aktiv</span></div>
+          </section>
+          <section class="card grp">
+          <h2 class="title sub">Apps</h2>
+          <div class="rule"><div><h3 class="title small">Automatische Zuordnung</h3><p class="hint">Bekannte Apps automatisch in ihren Kanal</p></div>
+            <button id="auto-route" class="switch" role="switch" aria-checked="true" aria-label="Automatische Zuordnung"><span></span></button></div>
+          </section>
         </div>
-        <div class="card">
-          <h2 class="title">Stimme</h2>
-          <div class="chips" id="voice" role="group" aria-label="Stimm-Preset"></div>
-          <p class="hint" id="voice-text"></p>
-          <div class="card-head line"><h3 class="title small">Push-to-Mute</h3>
-            <button id="hotkey-on" class="switch" role="switch" aria-checked="false" aria-label="Push-to-Mute"><span></span></button>
+        <div class="grow side">
+          <div class="well routing">
+            <div class="card-head start" title="Apps, die gerade spielen, und deine gemerkten Zuordnungen. Änderungen gelten sofort."><h2 class="title">Routing</h2><p class="hint">Welche App in welchem Kanal läuft</p></div>
+            <div id="apps"></div>
           </div>
-          <div class="card-head" id="hotkey-row" hidden><span class="title small">Taste</span>
-            <button id="hotkey" class="btn small" aria-label="Taste für Push-to-Mute ändern"></button>
+          <div class="history">
+            <h2 class="title" id="history">Verlauf</h2>
+            <ul id="events" class="events"></ul>
           </div>
-          <p class="hint" id="hotkey-text"></p>
         </div>
       </div>
     </section>
 
-    <section id="tab-auto" class="page" role="tabpanel" aria-labelledby="tabbtn-auto" hidden>
+    <section id="tab-settings" class="page" role="tabpanel" aria-labelledby="settings-btn" hidden>
+      <div class="pagehead">
+        <h2 class="label">EINSTELLUNGEN</h2>
+        <p class="hint grow-text">Alles, was die App selbst betrifft. Klang und Kanäle stellst du in den Reitern ein.</p>
+      </div>
       <div class="cols">
-        <div class="card grow" id="rules-card">
-          <h2 class="label">REGELN</h2>
-          <p class="hint" id="auto-note"></p>
-          <div class="rule profile"><div><h3 class="title small" id="profile-label">Profil</h3><p class="hint">Ein Profil merkt sich Lautstärken und Stumm, das EQ-Preset je Kanal, ChatMix, Bass, Auto-Lautstärke und Stimmen klarer</p></div>
-            <select id="profile" class="mini" aria-labelledby="profile-label"></select>
-            <input id="profile-name" class="chip-name" type="text" maxlength="20" spellcheck="false" placeholder="Name" aria-label="Name für das neue Profil" hidden></div>
-          <div class="rule"><div><h3 class="title small">Ducking</h3><p class="hint">Game, Media und Musik
-            <select id="duck-db" class="mini" aria-label="Ducking-Stärke"></select> dB leiser, solange im Chat gesprochen wird</p></div>
-            <button id="ducking" class="switch" role="switch" aria-checked="true" aria-label="Ducking"><span></span></button></div>
-          <div class="rule"><div><h3 class="title small">Neue Apps einsortieren</h3><p class="hint">Bekannte Apps automatisch in ihren Kanal</p></div>
-            <button id="auto-route" class="switch" role="switch" aria-checked="true" aria-label="Neue Apps einsortieren"><span></span></button></div>
-          <div class="rule"><div><h3 class="title small">Nachtmodus</h3><p class="hint">Auto-Lautstärke Nacht, Bass aus, von
-            <select id="night-from" class="mini" aria-label="Nachtmodus ab"></select> bis <select id="night-to" class="mini" aria-label="Nachtmodus bis"></select> Uhr</p></div>
-            <button id="night" class="switch" role="switch" aria-checked="false" aria-label="Nachtmodus"><span></span></button></div>
-          <div class="rule"><div><h3 class="title small">Mit dem System starten</h3><p class="hint">Mixpilot läuft nach dem Anmelden im Hintergrund, ohne Fenster</p></div>
-            <button id="autostart" class="switch" role="switch" aria-checked="false" aria-label="Mit dem System starten"><span></span></button></div>
+        <div class="card grow" id="settings-card">
+          <section class="card grp">
+          <h2 class="title">Allgemein</h2>
+          <div class="rule"><div><h3 class="title small">Autostart</h3><p class="hint">Startet mit dem System im Hintergrund</p></div>
+            <button id="autostart" class="switch" role="switch" aria-checked="false" aria-label="Autostart"><span></span></button></div>
+          <div class="rule"><div><h3 class="title small" id="lang-label">Sprache</h3><p class="hint">Folgt sonst der Sprache des Systems</p></div>
+            <select id="lang" class="mini" aria-labelledby="lang-label"></select></div>
+          <div class="rule"><div><h3 class="title small" id="close-label">Beim Schließen</h3><p class="hint">Fenster schließen oder im Hintergrund weiterlaufen</p></div>
+            <select id="on-close" class="mini" aria-labelledby="close-label"></select></div>
+          <div class="rule"><div><h3 class="title small" id="look-label">Look</h3><p class="hint">Gleicher Aufbau, andere Optik</p></div>
+            <select id="look" class="mini" aria-labelledby="look-label"></select></div>
+          <div class="rule"><div><h3 class="title small" id="motion-label">Animationen</h3><p class="hint">Reduziert spart Rechenleistung, etwa beim Spielen</p></div>
+            <select id="motion" class="mini" aria-labelledby="motion-label"></select></div>
+          <div class="rule"><div><h3 class="title small" id="colors-label">Farben</h3><p class="hint">Kanäle farbig oder alles in Blau und Gelb</p></div>
+            <select id="colors" class="mini" aria-labelledby="colors-label"></select></div>
+          <div class="rule"><div><h3 class="title small">Dunkelmodus</h3><p class="hint">Schwarzer Hintergrund statt Dunkelblau</p></div>
+            <button id="dark" class="switch" role="switch" aria-checked="false" aria-label="Dunkelmodus"><span></span></button></div>
+          </section>
+          <section class="card grp">
+          <h2 class="title sub">Tastenkürzel</h2>
+          <div class="rule"><div><h3 class="title small">Push-to-Mute</h3><p class="hint">Schaltet das Mikrofon stumm und wieder an, auch im Spiel</p></div>
+            <button id="key-mute" class="btn small key" aria-label="Taste für Push-to-Mute ändern"></button></div>
+          <div class="rule"><div><h3 class="title small">ChatMix verschieben</h3><p class="hint">Zwei Tasten für mehr Game oder mehr Chat</p></div>
+            <button id="key-chatmix" class="btn small key" aria-label="Tasten für ChatMix ändern"></button></div>
+          <p class="hint" id="keys-hint"></p>
+          </section>
         </div>
-        <div class="card grow">
-          <h2 class="label">APPS UND KANÄLE</h2>
-          <div id="apps"></div>
-          <p class="hint">Apps, die gerade spielen, und deine gemerkten Zuordnungen. Änderungen gelten sofort.</p>
+        <div class="grow side">
+          <div class="well">
+            <h2 class="title">Konfiguration</h2>
+            <div class="rule"><div><h3 class="title small">Profile</h3><p class="hint">Gespeicherte Pegel, Stumm, EQ und ChatMix</p></div>
+              <button id="to-profiles" class="btn small">Verwalten</button></div>
+            <div class="rule"><div><h3 class="title small">Sichern und übertragen</h3><p class="hint">Alle Einstellungen als Datei</p></div>
+              <span class="head-right"><button id="export" class="btn small">Exportieren</button><button id="import" class="btn small">Importieren</button></span></div>
+            <div class="rule"><div><h3 class="title small">Zurücksetzen</h3><p class="hint">Alles auf den Auslieferungszustand</p></div>
+              <button id="reset" class="btn small">Zurücksetzen …</button></div>
+            <div class="rule"><div><h3 class="title small">Mixpilot beenden</h3><p class="hint">Beendet auch den Audio-Kern</p></div>
+              <button id="quit" class="btn small">Beenden</button></div>
+          </div>
+          <div class="history">
+            <h2 class="title">Über Mixpilot</h2>
+            <div class="about-line"><b class="mono" id="settings-version"></b><span id="settings-core" class="core-status"></span><span class="spacer"></span><button id="about-btn" class="linkbtn">Datenschutz und Lizenzen</button></div>
+            <div class="keys">
+              <button id="about-news" class="btn small star"><svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 16.9 6.6 19.8l1.1-6.1L3.2 9.4l6.1-.8z"></path></svg>Was ist neu</button>
+              <button id="bug" class="btn small bugbtn"><svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 7a4 4 0 0 1 8 0M7 10h10v5a5 5 0 0 1-10 0zM12 10v10M4 13h3M17 13h3M5 8l2.5 2M19 8l-2.5 2M5 19l2.5-2M19 19l-2.5-2"></path></svg>Fehler melden</button>
+              <button id="support" class="btn small heart"><svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.6-9.2C.8 8.2 2.9 4.5 6.6 4.5c2.1 0 3.6 1.1 4.4 2.5.8-1.4 2.3-2.5 4.4-2.5 3.7 0 5.8 3.7 4.2 7.3C19.5 16.4 12 21 12 21z"></path></svg>Unterstützen</button>
+            </div>
+            <div class="rule"><div><h3 class="title small">Systeminfos an Fehlerberichte hängen</h3><p class="hint">System und Protokoll, nur wenn eingeschaltet</p></div>
+              <button id="bug-attach" class="switch" role="switch" aria-checked="false" aria-label="Systeminfos an Fehlerberichte hängen"><span></span></button></div>
+          </div>
         </div>
       </div>
     </section>
@@ -230,7 +316,7 @@
 
 <div id="about" class="overlay" hidden>
   <div class="dialog" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="about-title">
-    <h1 id="about-title">Über Mixpilot</h1>
+    <h1 id="about-title">Datenschutz und Lizenzen</h1>
     <p class="mono" id="about-version"></p>
     <div class="about-info">
     <h2 class="title small">Datenschutz</h2>
@@ -238,6 +324,7 @@
     <h2 class="title small">Verwendete Software</h2>
     <ul class="credits">
       <li>Barlow Semi Condensed, SIL Open Font License 1.1</li>
+      <li>Unbounded, SIL Open Font License 1.1</li>
       <li>RNNoise über nnnoiseless, BSD-3-Clause</li>
       <li>Tauri, MIT / Apache-2.0</li>
       <li>pipewire-rs, MIT</li>
@@ -246,9 +333,6 @@
     <details class="preview" id="licenses-box"><summary>Lizenztexte aller Bibliotheken anzeigen</summary><pre id="licenses"></pre></details>
     <p class="hint" id="about-contact"></p>
     <div class="actions">
-      <button id="quit" class="btn" title="Beendet auch den Audio-Kern. Apps spielen dann wieder direkt über dein Gerät.">Mixpilot beenden</button>
-      <span class="spacer"></span>
-      <button id="about-news" class="btn">Was ist neu</button>
       <button id="about-close" class="btn primary">Schließen</button>
     </div>
   </div>
@@ -269,6 +353,27 @@
     <div class="news-body">
       <div id="news-items"></div>
       <div class="actions"><button id="news-close" class="btn primary">Alles klar</button></div>
+    </div>
+  </div>
+</div>
+
+<div id="reset-ask" class="overlay" hidden>
+  <div class="dialog" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="reset-ask-title">
+    <h1 id="reset-ask-title">Alles zurücksetzen?</h1>
+    <p>Lautstärken, eigene Presets, Profile, App-Zuordnungen und die Einstellungen deiner Mikrofone gehen verloren. Exportiere sie vorher, wenn du sie behalten willst.</p>
+    <div class="actions">
+      <button id="reset-no" class="btn">Abbrechen</button>
+      <button id="reset-yes" class="btn primary">Zurücksetzen</button>
+    </div>
+  </div>
+</div>
+
+<div id="soon" class="overlay" hidden>
+  <div class="dialog" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="soon-title">
+    <h1 id="soon-title">Coming soon</h1>
+    <p>Diese Funktion wird demnächst veröffentlicht.</p>
+    <div class="actions">
+      <button id="soon-ok" class="btn primary">Alles klar</button>
     </div>
   </div>
 </div>

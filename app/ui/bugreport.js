@@ -41,6 +41,12 @@ for (const id of ['info', 'log']) {
     paintPreview();
   });
 }
+// "Systeminfos an Fehlerberichte hängen" in the settings: both start switched on
+invoke('get_config').then((c) => {
+  if (!c?.bug_attach) return;
+  for (const id of ['info', 'log']) $(id).setAttribute('aria-checked', 'true');
+  paintPreview();
+}, () => {});
 // the report proxy answers with short English codes
 const PROXY_REASONS = {
   'rate-limited': 'Schon 5 Berichte in der letzten Stunde, versuch es später noch mal',

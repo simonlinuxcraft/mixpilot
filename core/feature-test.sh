@@ -115,7 +115,7 @@ module module-null-sink sink_name=mp_test_micbus
 module module-remap-source source_name=mp_test_mic master=mp_test_micbus.monitor
 printf "{}" >"$W/cfg/mixpilot/config.json"
 cfg '{"output":"mp_test_out","input":"mp_test_mic","ducking":true,
-      "mic":{"gain":100,"mute":false,"noise":"off","agc":false,"gate":false,"voice":"natural","monitor":false},
+      "mic":{"mute":false,"noise":"off","agc":false,"gate":false,"voice":"natural","monitor":false},
       "rules":[{"match":"mp_test_chat","channel":"chat"},{"match":"mp_test_media","channel":"media"},{"match":"mp_test_music","channel":"music"}]}'
 XDG_CONFIG_HOME="$W/cfg" $BIN >"$W/daemon.log" 2>&1 &
 D=$!
@@ -149,9 +149,16 @@ check "raw peak of a microphone on one stereo input" "$(near "$(level "s['levels
 feed tone.wav
 check "microphone opened for the listener" "$(grep -Fq 'mic_active' "$W/daemon.log" && echo ok || echo 'no activation logged')"
 check "test source used, not the real microphone" "$(pw-link -l | grep -q 'mp_test_mic:capture' || grep -Fq 'input ["mp_test_mic"]' "$W/daemon.log" && echo ok || echo 'input target not applied')"
-cfg '{"mic":{"gain":50}}'
-check "mic gain 50 % -> 0.044" "$(near "$(rms mixpilot_mic)" 0.0442)"
-cfg '{"mic":{"gain":100,"mute":true}}'
+cfg '{"mic_devices":{"mp_test_mic":{"level":50,"agc":false,"gate":false,"noise":"off","voice":"natural","deess":"off"}}}'
+rms mixpilot_mic >/dev/null
+sysvol=$(pactl get-source-volume mp_test_mic | awk -F/ 'NR==1 {gsub(/[ %]/, "", $2); print $2}')
+check "input level 50 % sets the system level of the source ($sysvol %)" "$([ "$sysvol" = 50 ] && echo ok || echo "got $sysvol")"
+check "input level 50 % -> 0.044" "$(near "$(rms mixpilot_mic)" 0.0442)"
+check "state file reports the system level" "$(python3 -c "import json; v=json.load(open('$STATE')).get('mic_level'); print('ok' if v == 50 else v)")"
+cfg '{"mic_devices":{"mp_test_mic":{"level":100}},"mic":{"mute":true}}'
+rms mixpilot_mic >/dev/null
+python3 -c "import json; p='$W/cfg/mixpilot/config.json'; c=json.load(open(p)); c.pop('mic_devices'); json.dump(c, open(p, 'w'))"
+sleep 0.4
 check "mic muted -> silence" "$(near "$(rms mixpilot_mic)" 0)"
 cfg '{"mic":{"mute":false}}'
 # a new session must not glide from the last one: unmuted, closed, muted while nobody listened
@@ -209,7 +216,7 @@ check "auto level tames a loud voice (rms $1)" "$(between "$1" 0.045 0.11)"
 check "no peak above -3 dBFS (peak $2)" "$(between "$2" 0 0.709)"
 cfg '{"mic":{"voice":"broadcast"}}'
 set -- $(stats)
-check "broadcast stays below -3 dBFS too (peak $2)" "$(between "$2" 0 0.709)"
+check "a config that still says broadcast gets podcast (rms $1, peak $2)" "$( [ "$(between "$1" 0.045 0.11)" = ok ] && between "$2" 0 0.709 || between "$1" 0.045 0.11)"
 cfg '{"mic":{"voice":"podcast"}}'
 set -- $(stats)
 check "podcast keeps the level (rms $1) below -3 dBFS (peak $2)" "$( [ "$(between "$1" 0.045 0.11)" = ok ] && between "$2" 0 0.709 || between "$1" 0.045 0.11)"
@@ -259,6 +266,63 @@ pw-metadata -n settings 0 clock.force-quantum 0 >/dev/null
 pw-metadata -n settings 0 clock.max-quantum 0 >/dev/null
 sleep 3
 check "microphone closes again after the listener left" "$(grep -Fq 'mic_paused' "$W/daemon.log" && echo ok || echo 'still open')"
+
+echo "-- settings per microphone"
+kill $FEED; FEED=
+timeout 10 pw-record --target mixpilot_mic "$W/hold.wav" >/dev/null 2>&1 &
+HOLD=$!
+sleep 1
+cfg '{"mic":{"agc":false,"voice":"natural","gate":false,"noise":"off"},"mic_devices":{"mp_test_mic":{"agc":true,"voice":"natural","gate":false,"noise":"off"}}}'
+feed quiet.wav
+sleep 2
+set -- $(stats)
+check "state names the microphone in use" "$(python3 -c "import json; d=json.load(open('$STATE')).get('mic_device'); print('ok' if d == 'mp_test_mic' else d)")"
+check "its own settings apply: auto level on for this microphone only (rms $1)" "$(between "$1" 0.045 0.11)"
+# the level set last time, changed elsewhere since, is set again when asked for
+cfg '{"mic_devices":{"mp_test_mic":{"level":50}}}'
+sleep 0.4
+pactl set-source-volume mp_test_mic 100%
+cfg '{"mic_devices":{"mp_test_mic":{"level":100}}}'
+cfg '{"mic_devices":{"mp_test_mic":{"level":50}}}'
+sleep 0.6
+sysvol=$(pactl get-source-volume mp_test_mic | awk -F/ 'NR==1 {gsub(/[ %]/, "", $2); print $2}')
+check "the same level is set again after it was changed elsewhere ($sysvol %)" "$([ "$sysvol" = 50 ] && echo ok || echo "got $sysvol")"
+pactl set-source-volume mp_test_mic 100%
+sleep 0.6
+check "a level changed elsewhere shows in the state without a window" "$(python3 -c "import json; v=json.load(open('$STATE')).get('mic_level'); print('ok' if v == 100 else v)")"
+check "state carries the diagnostics" "$(python3 -c "import json; d=json.load(open('$STATE')).get('mic_diag') or {}; print('ok' if {'floor','hiss','limit','clips','steps'} <= set(d) else d)")"
+python3 -c "import json; p='$W/cfg/mixpilot/config.json'; c=json.load(open(p)); c.pop('mic_devices'); json.dump(c, open(p, 'w'))"
+sleep 0.4
+kill $FEED; FEED=
+wait $HOLD
+
+echo "-- clipping microphone"
+python3 -c "
+import struct,math
+def hot(name, amp, secs=20):
+    d=b''.join(struct.pack('<ff',v,v) for v in (amp*math.sin(2*math.pi*440*i/48000) for i in range(48000*secs)))
+    open('$W/'+name,'wb').write(b'RIFF'+struct.pack('<I',36+len(d))+b'WAVEfmt '+struct.pack('<IHHIIHH',16,3,2,48000,384000,8,32)+b'data'+struct.pack('<I',len(d))+d)
+hot('hot.wav', 1.8)
+hot('hotter.wav', 40.0)"
+vol() { pactl get-source-volume mp_test_mic | awk -F/ 'NR==1 {gsub(/[ %]/, "", $2); print $2}'; }
+timeout 14 pw-record --target mixpilot_mic "$W/hold.wav" >/dev/null 2>&1 &
+HOLD=$!
+feed hot.wav
+sleep 2.5
+check "auto level off: clipping leaves the input level alone ($(vol) %)" "$([ "$(vol)" = 100 ] && echo ok || echo "got $(vol)")"
+cfg '{"mic":{"agc":true}}'
+sleep 4
+check "auto level on: input turned down until it stops clipping ($(vol) %)" "$(between "$(vol)" 75 82)"
+check "turning down shows in the events" "$(grep -Fq 'mic_lowered' "$W/daemon.log" && echo ok || echo missing)"
+pactl set-source-volume mp_test_mic 30%
+feed hotter.wav
+sleep 3
+check "still clipping at 30 % ($(level "s['levels']['mic_raw']"))" "$(between "$(level "s['levels']['mic_raw']")" 0.99 2)"
+check "never below 30 % ($(vol) %)" "$([ "$(vol)" = 30 ] && echo ok || echo "got $(vol)")"
+kill $FEED $HOLD 2>/dev/null; FEED=
+wait $HOLD 2>/dev/null
+pactl set-source-volume mp_test_mic 100%
+cfg '{"mic":{"agc":false}}'
 
 echo "-- mixer"
 pw-cat -p --target mp_test_out -P '{ node.name=mp_test_media application.name=mp_test_media }' "$W/tone.wav" >/dev/null 2>&1 &

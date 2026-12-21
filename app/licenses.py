@@ -55,7 +55,8 @@ for (name, ver), p in sorted(crates.items()):
         groups.setdefault(t, []).append(f'{name} {ver}')
 
 out = ['Mixpilot uses the following open source software.', '',
-       'Font: Barlow Semi Condensed, SIL Open Font License 1.1 (fonts/OFL.txt).', '']
+       'Font: Barlow Semi Condensed, SIL Open Font License 1.1 (fonts/OFL.txt).',
+       'Font: Unbounded, SIL Open Font License 1.1 (fonts/OFL-Unbounded.txt).', '']
 for t, users in sorted(groups.items(), key=lambda g: g[1][0]):
     out += ['=' * 72, 'Used by: ' + ', '.join(users), '-' * 72, t, '']
 if no_text:
