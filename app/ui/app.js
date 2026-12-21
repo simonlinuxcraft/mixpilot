@@ -420,7 +420,7 @@ document.addEventListener('wheel', (e) => {
   const t = e.target.closest('input');
   // Ctrl+wheel zooms the page; Shift+wheel may come in as sideways scrolling, a sideways touchpad swipe alone changes nothing
   const d = e.deltaY || (e.shiftKey ? e.deltaX : 0);
-  if (!t || e.ctrlKey || !d) return;
+  if (!t || t.disabled || e.ctrlKey || !d) return;
   if (t.type === 'range') {
     e.preventDefault();
     const step = Number(t.step || 1) * (e.shiftKey ? 10 : 1);
@@ -639,6 +639,7 @@ function nameField() {
     cfg.eq_presets[n] = curveOf(selP).slice();
     selP = n;
     if (editFor) cfg[editFor].eq = n;
+    editFor = null;
     naming = false;
     paintAll();
     save();
@@ -975,6 +976,7 @@ function eqChart(box) {
     save();
   };
   box.addEventListener('pointerdown', (e) => {
+    if (e.button) return;
     const r = box.getBoundingClientRect();
     drag = selBand = Math.max(0, Math.min(9, Math.floor((e.clientX - r.left) / r.width * 10)));
     box.setPointerCapture(e.pointerId);
@@ -1038,7 +1040,7 @@ function buildMic() {
     return setMic('level', (sysLevel = Math.round(v)));
   };
   bindRange('mic-gain', level, setLevel, () => `${level()} %`);
-  $('mic-gain').disabled = true;
+  $('mic-gain').disabled = $('gain-text').disabled = true;
   numField($('gain-text'), { label: t('Eingangspegel in Prozent'), get: level, set: setLevel, min: 0, max: 100, show: () => `${level()} %` });
   bindSwitch('agc', () => mic().agc, (v) => setMic('agc', v));
   bindSwitch('diag', () => cfg.diagnostics, (v) => (cfg.diagnostics = v));
@@ -1243,6 +1245,7 @@ function buildProfiles() {
     input.value = '';
     input.removeAttribute('aria-invalid');
     input.title = '';
+    if (!on) sel.value = cfg.profile ? 'p:' + cfg.profile : '';
     (on ? input : sel).focus();
   };
   sel.addEventListener('change', () => {
@@ -1527,7 +1530,7 @@ async function tickOnce() {
   const lv = s.levels || {};
   if (s.mic_device && s.mic_device !== micDev) {
     micDev = s.mic_device;
-    $('mic-gain').disabled = false;
+    $('mic-gain').disabled = $('gain-text').disabled = false;
     sysLevel = null;
     paintAll();
   }
