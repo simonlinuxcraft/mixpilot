@@ -988,11 +988,9 @@ fn levels_json(l: &[f32; LV_LEN], mic_on: bool) -> serde_json::Value {
 }
 
 /// Atomic replace so the app never reads half a file.
-fn write_atomic(path: &Path, data: &[u8]) {
+fn write_atomic(path: &Path, data: &[u8]) -> bool {
     let tmp = path.with_extension("tmp");
-    if std::fs::write(&tmp, data).is_ok() {
-        let _ = std::fs::rename(&tmp, path);
-    }
+    std::fs::write(&tmp, data).is_ok() && std::fs::rename(&tmp, path).is_ok()
 }
 
 /// Setup failed once streams exist. Returning would drop their listeners before the streams
@@ -1009,7 +1007,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     let run_dir = runtime_dir();
-    let Some(_lock) = single_instance(&run_dir.join("mixpilot.lock")) else {
+    let Some(lock_file) = single_instance(&run_dir.join("mixpilot.lock")) else {
         log!("already running");
         std::process::exit(3);
     };
@@ -1980,8 +1978,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             },
             "events": ev.borrow().iter().map(|(t, k, a)| serde_json::json!({"time": t, "key": k, "args": a})).collect::<Vec<_>>(),
         });
-        if let Ok(bytes) = serde_json::to_vec(&state) {
-            write_atomic(&state_out, &bytes);
+        if let Ok(bytes) = serde_json::to_vec(&state)
+            && !write_atomic(&state_out, &bytes)
+        {
+            let _ = lock_file.set_modified(std::time::SystemTime::now());
         }
     });
     timer.update_timer(Some(Duration::from_millis(TICK_MS)), Some(Duration::from_millis(TICK_MS)));
