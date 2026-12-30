@@ -883,7 +883,34 @@ fn core_log_tail(lines: usize) -> String {
 fn redact_home(text: &str) -> String {
     let t = ["SNAP_REAL_HOME", "HOME"].iter().filter_map(|k| std::env::var(k).ok()).filter(|h| h.len() > 1).fold(text.to_string(), |t, h| t.replace(h.trim_end_matches('/'), "~"));
     let t = std::env::var("USER").ok().filter(|u| u.len() > 1).map_or(t.clone(), |u| t.replace(&format!("/{u}/"), "/~/"));
-    mask_mac(&t)
+    mask_devices(&mask_mac(&t))
+}
+
+fn mask_devices(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(c) = rest.chars().next() {
+        if let Some(p) = ["tunnel.", "raop_sink.", "raop_output."].iter().find(|p| rest.starts_with(**p)) {
+            let end = rest.find(|c: char| c.is_whitespace() || c == '"' || c == ',').unwrap_or(rest.len());
+            out += p;
+            out += "XXXX";
+            rest = &rest[end..];
+            continue;
+        }
+        if c == '_' {
+            let b = &rest.as_bytes()[1..];
+            let n = b.iter().take_while(|x| x.is_ascii_alphanumeric()).count();
+            let port = b.get(n..n + 3).is_some_and(|a| a[0] == b'-' && a[1].is_ascii_digit() && a[2].is_ascii_digit());
+            if n >= 8 && port && b[..n].iter().any(u8::is_ascii_digit) {
+                out += "_XXXX";
+                rest = &rest[1 + n..];
+                continue;
+            }
+        }
+        out.push(c);
+        rest = &rest[c.len_utf8()..];
+    }
+    out
 }
 
 fn mask_mac(text: &str) -> String {
@@ -1690,6 +1717,12 @@ mod tests {
         assert_eq!(redact_home("no path here"), "no path here");
         assert_eq!(mask_mac("bluez_output.AA_BB_CC_dd_ee_0F.1, 00:11:22:33:44:55 ü"), "bluez_output.XX_XX_XX_XX_XX_XX.1, XX:XX:XX:XX:XX:XX ü");
         assert_eq!(mask_mac("usb-0d8c_0014-00 12:34:56 AA_BB-CC_DD_EE_FF"), "usb-0d8c_0014-00 12:34:56 AA_BB-CC_DD_EE_FF");
+        assert_eq!(
+            mask_devices("alsa_output.usb-Focusrite_Scarlett_2i2_USB_Y8ABC1234567-00.analog-stereo, raop_sink.kueche.local.192.168.1.20.7000, \"tunnel.pc.local.alsa_out\" ü"),
+            "alsa_output.usb-Focusrite_Scarlett_2i2_USB_XXXX-00.analog-stereo, raop_sink.XXXX, \"tunnel.XXXX\" ü"
+        );
+        let plain = "alsa_output.usb-Logitech_A50_X-00.analog-stereo, alsa_input.usb-C-Media_Electronics_Inc._USB_Audio_Device-00.mono, alsa_output.pci-0000_0a_00.4.analog-stereo, usb-0d8c_0014-00";
+        assert_eq!(mask_devices(plain), plain);
     }
 
     #[test]
