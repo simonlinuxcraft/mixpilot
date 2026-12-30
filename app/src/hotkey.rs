@@ -99,7 +99,7 @@ pub fn start(restore: bool, on_press: fn(&str)) {
             }
             // a desktop without the portal would otherwise log the same line every minute
             if why != last {
-                eprintln!("mixpilot: hotkey: {why}");
+                log!("hotkey: {why}");
                 last = why;
             }
             if up.elapsed() > Duration::from_secs(60) {
@@ -172,7 +172,7 @@ fn run(rx: &Receiver<(Cmd, Reply)>, restore: bool, on_press: fn(&str)) -> String
     });
     let mut session = None;
     if restore && let Err(e) = bind(&c, &owner, &mut session) {
-        eprintln!("mixpilot: hotkey: {e}");
+        log!("hotkey: {e}");
     }
     loop {
         if let Ok((cmd, reply)) = rx.try_recv() {

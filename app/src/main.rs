@@ -11,6 +11,13 @@ use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
 
+macro_rules! log {
+    ($($t:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr(), "mixpilot: {}", format_args!($($t)*));
+    }};
+}
+
 mod hotkey;
 
 fn env_dir(var: &str, fallback: &str) -> PathBuf {
@@ -98,7 +105,7 @@ fn replace_stale_core() {
     if keep {
         return;
     }
-    eprintln!("mixpilot: replacing an older or hung core");
+    log!("replacing an older or hung core");
     stop_core();
 }
 
@@ -193,9 +200,9 @@ fn watch_core() {
                     delay = Duration::from_secs(2);
                 }
             } else if last.elapsed() >= delay {
-                eprintln!("mixpilot: audio core {}, starting it again", if hung { "hung" } else { "not running" });
+                log!("audio core {}, starting it again", if hung { "hung" } else { "not running" });
                 if let Err(e) = start_core() {
-                    eprintln!("mixpilot: {e}");
+                    log!("{e}");
                 }
                 last = Instant::now();
                 delay = (delay * 2).min(Duration::from_secs(60));
@@ -716,7 +723,7 @@ fn set_master(volume: u32) -> Result<(), String> {
 }
 
 fn master_err(e: String) -> String {
-    eprintln!("mixpilot: pactl: {e}");
+    log!("pactl: {e}");
     "Lautstärke des Ausgabegeräts konnte nicht geändert werden".to_string()
 }
 
@@ -1079,7 +1086,7 @@ fn show_window(app: &AppHandle) {
     if let Some(cfg) = app.config().app.windows.first() {
         match WebviewWindowBuilder::from_config(app, cfg).and_then(|b| b.initialization_script(lang_script()).build()) {
             Ok(w) => hide_menubar(&w),
-            Err(e) => eprintln!("mixpilot: window: {e}"),
+            Err(e) => log!("window: {e}"),
         }
     }
 }
@@ -1121,7 +1128,7 @@ fn run_command(cmd: &str) {
         _ => Ok(()),
     };
     if let Err(e) = done {
-        eprintln!("mixpilot: {cmd}: {e}");
+        log!("{cmd}: {e}");
     }
 }
 
@@ -1139,7 +1146,7 @@ fn listen(app: AppHandle) {
     let listener = match UnixListener::bind(&path) {
         Ok(l) => l,
         Err(e) => {
-            eprintln!("mixpilot: socket {}: {e}", path.display());
+            log!("socket {}: {e}", path.display());
             return;
         }
     };
@@ -1233,7 +1240,7 @@ fn set_mic_mute(f: impl FnOnce(bool) -> bool) -> Result<(), String> {
         let now = c["mic"]["mute"].as_bool().unwrap_or(false);
         c["mic"]["mute"] = Value::Bool(f(now));
     })
-    .inspect_err(|e| eprintln!("mixpilot: microphone mute: {e}"))
+    .inspect_err(|e| log!("microphone mute: {e}"))
 }
 
 /// Mute from the push-to-mute key or a command. In a full-screen game or without a tray nothing
@@ -1420,7 +1427,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         "auto" => {
             let on = auto2.is_checked().unwrap_or(true);
             if let Err(e) = set_auto(on) {
-                eprintln!("mixpilot: tray: {e}");
+                log!("tray: {e}");
                 let _ = auto2.set_checked(!on);
             }
         }
@@ -1502,18 +1509,18 @@ fn main() {
                 std::thread::sleep(Duration::from_millis(100));
             }
             Ok(None) => {
-                eprintln!("mixpilot: already running but not answering");
+                log!("already running but not answering");
                 return;
             }
             Err(e) => {
-                eprintln!("mixpilot: app lock: {e}");
+                log!("app lock: {e}");
                 break None;
             }
         }
     };
     leave_eq_before();
     if let Err(e) = start_core() {
-        eprintln!("mixpilot: {e}");
+        log!("{e}");
     }
     watch_core();
     let app = tauri::Builder::default()
@@ -1576,8 +1583,8 @@ fn main() {
             match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| build_tray(&handle))) {
                 Ok(Ok(())) => TRAY_BUILT.store(true, std::sync::atomic::Ordering::Relaxed),
                 // no tray (desktop without AppIndicator support): the window stays the way back in
-                Ok(Err(e)) => eprintln!("mixpilot: tray: {e}"),
-                Err(_) => eprintln!("mixpilot: tray: no AppIndicator library"),
+                Ok(Err(e)) => log!("tray: {e}"),
+                Err(_) => log!("tray: no AppIndicator library"),
             }
             refresh_autostart();
             listen(handle.clone());
@@ -1590,7 +1597,7 @@ fn main() {
         })
         .build(tauri::generate_context!())
         .unwrap_or_else(|e| {
-            eprintln!("mixpilot: {e}");
+            log!("{e}");
             std::process::exit(1);
         });
     app.run(|_, event| {
