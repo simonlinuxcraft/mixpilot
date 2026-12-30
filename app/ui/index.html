@@ -35,6 +35,7 @@
     </div>
     <button id="start-core" class="btn small" hidden>Audio-Kern starten</button>
     <div class="win-btns">
+      <button id="win-compact" class="tb-btn" title="Volle Ansicht" aria-label="Volle Ansicht"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M12 2L8 6M8 2.5V6h3.5M2 12l4-4M6 11.5V8H2.5"></path></svg></button>
       <button id="settings-btn" class="tb-btn" title="Einstellungen" aria-label="Einstellungen" aria-pressed="false" aria-controls="tab-settings">
         <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3h.1a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8v.1a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"></path></svg>
       </button>
@@ -47,6 +48,7 @@
 
   <main>
     <p id="error" class="error" role="alert" hidden></p>
+    <section id="compact" class="compact" aria-label="Kompaktansicht" hidden></section>
 
     <section id="tab-mixer" class="page mixer" role="tabpanel" aria-labelledby="tabbtn-mixer">
         <div class="pair">
@@ -63,10 +65,9 @@
       <div class="rest">
       <div class="strips" id="strips"></div>
       <div class="lastline">
-        <span id="last-time" class="mono"></span>
-        <span id="last-event"></span>
-        <button id="add-channel" class="btn small primary add-ch"><span class="plus" aria-hidden="true">+</span>Kanal hinzufügen</button>
-        <button id="to-history" class="linkbtn">Verlauf</button>
+        <button id="to-history" class="lastmsg" title="Verlauf"><span id="last-time" class="mono"></span><span id="last-event"></span><span class="more" aria-hidden="true">›</span></button>
+        <button id="add-channel" class="btn small addq" title="Kanal hinzufügen" aria-label="Kanal hinzufügen"><span class="plus" aria-hidden="true">+</span>Kanal</button>
+        <button id="to-compact" class="btn small ic" title="Kompaktansicht" aria-label="Kompaktansicht"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M12 2L8 6M8 2.5V6h3.5M2 12l4-4M6 11.5V8H2.5"></path></svg></button>
       </div>
       </div>
     </section>
@@ -78,13 +79,20 @@
           <button id="eq-on" class="switch" role="switch" aria-checked="true" aria-label="Equalizer"><span></span></button>
           <div class="eq-tools" id="eq-presets" role="group" aria-label="EQ-Presets"></div>
           <span class="spacer"></span>
+          <button id="eq-undo" class="btn small ic" aria-label="Rückgängig" title="Rückgängig"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M5 2L2 5l3 3M2 5h6a3.5 3.5 0 0 1 0 7H5"></path></svg></button>
+          <button id="eq-redo" class="btn small ic redo" aria-label="Wiederholen" title="Wiederholen"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M5 2L2 5l3 3M2 5h6a3.5 3.5 0 0 1 0 7H5"></path></svg></button>
+          <button id="eq-reset" class="btn small">Zurücksetzen</button>
+        </div>
+        <div class="eq-use">
+          <span class="hint">Aktiv auf</span>
+          <span id="eq-use" class="usechips" role="group" aria-label="Kanäle mit diesem Preset"></span>
+          <span class="spacer"></span>
           <label class="pre" for="preamp-range" title="Hebt oder senkt alle Kanäle vor dem Mischen. Der Limiter fängt ab, was dabei zu laut wird.">Vorverst.</label>
           <input id="preamp-range" class="hz small" type="range" min="-12" max="6" step="0.5">
           <input id="preamp">
-          <button id="eq-dec" class="btn small" aria-label="Gewähltes Band 0,5 dB leiser">−</button>
-          <span id="eq-sel" class="mono"></span>
-          <button id="eq-inc" class="btn small" aria-label="Gewähltes Band 0,5 dB lauter">+</button>
-          <button id="eq-reset" class="btn small">Zurücksetzen</button>
+          <i class="sep"></i>
+          <span class="hint">Hören</span>
+          <div class="seg small" role="group" aria-label="Hören"><button id="eq-now" title="Das Preset mit deinen Änderungen">Bearbeitet</button><button id="eq-before" title="Das Preset ohne deine Änderungen, zum Vergleich">Vorher</button></div>
         </div>
         <div class="eq-regions" aria-hidden="true"><span>Tiefbass</span><span>Bass</span><span>Mitten</span><span>Präsenz</span><span>Höhen</span></div>
         <div class="eq-plot">
@@ -95,15 +103,15 @@
       </div>
       <div class="card fx">
         <div class="fxcol" id="fx-bass"><h3 class="title small">Bassanhebung</h3>
-          <div class="fxrow"><button id="bass-on" class="switch" role="switch" aria-checked="false" aria-label="Bassanhebung"><span></span></button><input id="bass-value"></div></div>
+          <div class="fxrow"><button id="bass-on" class="switch" role="switch" aria-checked="false" aria-label="Bassanhebung"><span></span></button><input id="bass-range" class="hz small" type="range" min="0" max="100" step="1" aria-label="Bassanhebung"><input id="bass-value"></div><p class="hint">Hebt tiefe Töne an</p></div>
         <div class="fxcol" id="fx-autovol"><h3 class="title small">Lautstärkeausgleich</h3>
-          <div class="fxrow"><div class="seg small" id="autovol" role="group" aria-label="Lautstärkeausgleich"></div></div></div>
+          <div class="fxrow"><div class="seg small" id="autovol" role="group" aria-label="Lautstärkeausgleich"></div></div><p class="hint">Gleicht Sprünge aus</p></div>
         <div class="fxcol" title="Nimmt Lüfter und Tastatur der anderen aus dem Chat-Kanal. Er spielt dann 10 ms später."><h3 class="title small">Chat-Rauschfilter</h3>
-          <div class="fxrow"><button id="chat-denoise" class="switch" role="switch" aria-checked="false" aria-label="Chat-Rauschfilter"><span></span></button></div></div>
+          <div class="fxrow"><button id="chat-denoise" class="switch" role="switch" aria-checked="false" aria-label="Chat-Rauschfilter"><span></span></button></div><p class="hint">Chat ohne Rauschen</p></div>
         <div class="fxcol" title="Limiter fängt plötzliche Knalle und Pegelspitzen ab."><h3 class="title small">Limiter</h3>
-          <div class="fxrow"><button id="limiter" class="switch" role="switch" aria-checked="true" aria-label="Limiter"><span></span></button></div></div>
+          <div class="fxrow"><button id="limiter" class="switch" role="switch" aria-checked="true" aria-label="Limiter"><span></span></button><span class="gr" id="limiter-gr" aria-hidden="true"><i></i></span><span class="mono" id="limiter-db" title="So stark greift der Limiter gerade ein"></span></div><p class="hint">Fängt Pegelspitzen ab</p></div>
         <div class="fxcol" title="Hebt Sprache um 3 kHz leicht an, gut für Filme und Streams."><h3 class="title small">Dialoganhebung</h3>
-          <div class="fxrow"><button id="clarity" class="switch" role="switch" aria-checked="false" aria-label="Dialoganhebung"><span></span></button></div></div>
+          <div class="fxrow"><button id="clarity" class="switch" role="switch" aria-checked="false" aria-label="Dialoganhebung"><span></span></button></div><p class="hint">Stimmen in Filmen klarer</p></div>
       </div>
     </section>
 
@@ -137,20 +145,24 @@
             <div class="gainrow"><input id="mic-gain" class="hz" type="range" min="0" max="100" step="1" aria-label="Eingangspegel des Mikrofons"><input id="gain-text"></div>
             <div class="card-head"><span class="title small">Pegelautomatik</span><button id="agc" class="switch" role="switch" aria-checked="true" aria-label="Pegelautomatik"><span></span></button></div>
             <p class="hint" id="gain-hint" aria-live="polite"></p>
+            <div class="st" id="st-agc"><span class="st-l">Verstärkung</span><span class="st-bar"><i></i></span><span class="mono"></span></div>
           </div>
           <div class="chaincol">
             <h3 class="title small"><b class="step">2</b>Rauschunterdrückung</h3>
             <div class="seg small" id="noise" role="group" aria-label="Rauschunterdrückung"></div>
             <p class="hint">Tastatur, Lüfter und Straße raus, Stimme bleibt.</p>
+            <div class="st" id="st-nr"><span class="st-l">Nimmt weg</span><span class="st-bar"><i></i></span><span class="mono"></span></div>
           </div>
           <div class="chaincol">
             <div class="card-head"><h3 class="title small"><b class="step">3</b>Noise Gate</h3><button id="gate" class="switch" role="switch" aria-checked="true" aria-label="Noise Gate"><span></span></button></div>
             <p class="hint">Sprechpausen werden still, auch Tippen und Klicken.</p>
+            <div class="st" id="st-gate"><span class="st-l">Gate</span><span class="st-led"></span><span class="mono"></span></div>
           </div>
           <div class="chaincol">
             <h3 class="title small"><b class="step">4</b>De-Esser</h3>
             <div class="seg small" id="deess" role="group" aria-label="De-Esser"></div>
             <p class="hint">Entschärft scharfe S- und Zischlaute.</p>
+            <div class="st" id="st-deess"><span class="st-l">Nimmt weg</span><span class="st-bar"><i></i></span><span class="mono"></span></div>
           </div>
           <div class="chaincol">
             <h3 class="title small"><b class="step">5</b>Stimm-Preset</h3>
@@ -162,10 +174,8 @@
       <div class="barerow">
         <div><div class="baretext"><h3 class="title small">Push-to-Mute</h3><p class="hint" id="hotkey-text"></p></div>
           <button id="hotkey" class="btn small" aria-label="Taste für Push-to-Mute ändern"></button><button id="hotkey-on" class="switch" role="switch" aria-checked="false" aria-label="Push-to-Mute"><span></span></button></div>
-        <div title="Zeigt unten, was Mixpilot gerade am Mikrofon misst und regelt."><div class="baretext"><h3 class="title small">Diagnose</h3><p class="hint">Messwerte anzeigen</p></div>
-          <button id="diag" class="switch" role="switch" aria-checked="false" aria-label="Diagnose"><span></span></button></div>
+        <div class="diag" id="diag-text"></div>
       </div>
-      <div class="diag" id="diag-text"></div>
     </section>
 
     <section id="tab-auto" class="page" role="tabpanel" aria-labelledby="tabbtn-auto" hidden>
@@ -181,28 +191,22 @@
         <div class="card grow" id="rules-card">
           <section class="card grp">
           <h2 class="title">Lautstärke</h2>
-          <div class="rule"><div><h3 class="title small">Ducking</h3><p class="hint">Andere Kanäle
-            <select id="duck-db" class="mini" aria-label="Ducking-Stärke"></select> dB leiser, wenn im Chat gesprochen wird</p></div>
-            <button id="ducking" class="switch" role="switch" aria-checked="true" aria-label="Ducking"><span></span></button></div>
-          <div class="rule"><div><h3 class="title small">Lautstärkeausgleich <button class="pagelink" data-go="sound">Sound</button></h3><p class="hint">Gleicht Lautstärkesprünge zwischen Apps und Szenen aus</p></div>
-            <select id="auto-autovol" class="mini" aria-label="Lautstärkeausgleich"></select></div>
-          <div class="rule"><div><h3 class="title small">Limiter <button class="pagelink" data-go="sound">Sound</button></h3><p class="hint">Limiter fängt plötzliche Knalle und Pegelspitzen ab.</p></div>
-            <button id="auto-limiter" class="switch" role="switch" aria-checked="true" aria-label="Limiter"><span></span></button></div>
-          <div class="rule"><div><h3 class="title small">Nachtmodus</h3><p class="hint">Leiser und ohne Bass von
-            <select id="night-from" class="mini" aria-label="Nachtmodus ab"></select> bis <select id="night-to" class="mini" aria-label="Nachtmodus bis"></select> Uhr</p></div>
-            <button id="night" class="switch" role="switch" aria-checked="false" aria-label="Nachtmodus"><span></span></button></div>
+          <div class="rule"><button id="ducking" class="switch" role="switch" aria-checked="true" aria-label="Ducking"><span></span></button><div><h3 class="title small">Ducking</h3><p class="hint">Andere Kanäle leiser, wenn jemand spricht</p></div>
+            <span class="ctl"><select id="duck-db" class="mini" aria-label="Ducking-Stärke"></select></span></div>
+          <div class="rule"><span class="nosw"></span><div><h3 class="title small">Lautstärkeausgleich <button class="pagelink" data-go="sound">Sound</button></h3><p class="hint">Gleicht Lautstärkesprünge zwischen Apps und Szenen aus</p></div>
+            <span class="ctl"><select id="auto-autovol" class="mini" aria-label="Lautstärkeausgleich"></select></span></div>
+          <div class="rule"><button id="auto-limiter" class="switch" role="switch" aria-checked="true" aria-label="Limiter"><span></span></button><div><h3 class="title small">Limiter <button class="pagelink" data-go="sound">Sound</button></h3><p class="hint">Limiter fängt plötzliche Knalle und Pegelspitzen ab.</p></div></div>
+          <div class="rule"><button id="night" class="switch" role="switch" aria-checked="false" aria-label="Nachtmodus"><span></span></button><div><h3 class="title small">Nachtmodus</h3><p class="hint">Leiser und ohne Bass</p></div>
+            <span class="ctl"><select id="night-from" class="mini" aria-label="Nachtmodus ab"></select><span class="hint">bis</span><select id="night-to" class="mini" aria-label="Nachtmodus bis"></select></span></div>
           </section>
           <section class="card grp">
           <h2 class="title sub">Mikrofon</h2>
-          <div class="rule"><div><h3 class="title small">Pegelautomatik <button class="pagelink" data-go="mic">Mikrofon</button></h3><p class="hint">Gleichmäßig laut, ohne zu übersteuern.</p></div>
-            <button id="auto-agc" class="switch" role="switch" aria-checked="true" aria-label="Pegelautomatik"><span></span></button></div>
-          <div class="rule"><div><h3 class="title small">Übersteuerungsschutz</h3><p class="hint">Senkt den Eingangspegel, wenn das Mikrofon übersteuert</p></div>
-            <span id="guard-state" class="always">aktiv</span></div>
+          <div class="rule"><button id="auto-agc" class="switch" role="switch" aria-checked="true" aria-label="Pegelautomatik"><span></span></button><div><h3 class="title small">Pegelautomatik <button class="pagelink" data-go="mic">Mikrofon</button></h3><p class="hint">Gleichmäßig laut, ohne zu übersteuern.</p></div></div>
+          <div class="rule"><span id="guard-state" class="always">aktiv</span><div><h3 class="title small">Übersteuerungsschutz</h3><p class="hint">Senkt den Eingangspegel, wenn das Mikrofon übersteuert</p></div></div>
           </section>
           <section class="card grp">
           <h2 class="title sub">Apps</h2>
-          <div class="rule"><div><h3 class="title small">Automatische Zuordnung</h3><p class="hint">Bekannte Apps automatisch in ihren Kanal</p></div>
-            <button id="auto-route" class="switch" role="switch" aria-checked="true" aria-label="Automatische Zuordnung"><span></span></button></div>
+          <div class="rule"><button id="auto-route" class="switch" role="switch" aria-checked="true" aria-label="Automatische Zuordnung"><span></span></button><div><h3 class="title small">Automatische Zuordnung</h3><p class="hint">Bekannte Apps automatisch in ihren Kanal</p></div></div>
           </section>
         </div>
         <div class="grow side">
@@ -210,8 +214,12 @@
             <div class="card-head start" title="Apps, die gerade spielen, und deine gemerkten Zuordnungen. Änderungen gelten sofort."><h2 class="title">Routing</h2><p class="hint">Welche App in welchem Kanal läuft</p></div>
             <div id="apps"></div>
           </div>
+          <div class="well routing devprof">
+            <div class="card-head start" title="Wechselt das Ausgabegerät, lädt Mixpilot das zugeordnete Profil."><h2 class="title">Geräte</h2><p class="hint">Welches Profil mit welchem Ausgabegerät lädt</p></div>
+            <div id="devprofs"></div>
+          </div>
           <div class="history">
-            <h2 class="title" id="history">Verlauf</h2>
+            <div class="hist-head"><h2 class="title" id="history">Verlauf</h2><div class="seg small" id="event-filter" role="group" aria-label="Verlauf filtern"></div></div>
             <ul id="events" class="events"></ul>
           </div>
         </div>
@@ -231,8 +239,6 @@
             <button id="autostart" class="switch" role="switch" aria-checked="false" aria-label="Autostart"><span></span></button></div>
           <div class="rule"><div><h3 class="title small" id="lang-label">Sprache</h3><p class="hint">Folgt sonst der Sprache des Systems</p></div>
             <select id="lang" class="mini" aria-labelledby="lang-label"></select></div>
-          <div class="rule"><div><h3 class="title small" id="close-label">Beim Schließen</h3><p class="hint">Fenster schließen oder im Hintergrund weiterlaufen</p></div>
-            <select id="on-close" class="mini" aria-labelledby="close-label"></select></div>
           <div class="rule"><div><h3 class="title small" id="look-label">Look</h3><p class="hint">Gleicher Aufbau, andere Optik</p></div>
             <select id="look" class="mini" aria-labelledby="look-label"></select></div>
           <div class="rule"><div><h3 class="title small" id="motion-label">Animationen</h3><p class="hint">Reduziert spart Rechenleistung, etwa beim Spielen</p></div>
@@ -241,6 +247,8 @@
             <select id="colors" class="mini" aria-labelledby="colors-label"></select></div>
           <div class="rule"><div><h3 class="title small">Dunkelmodus</h3><p class="hint">Schwarzer Hintergrund statt Dunkelblau</p></div>
             <button id="dark" class="switch" role="switch" aria-checked="false" aria-label="Dunkelmodus"><span></span></button></div>
+          <div class="rule"><div><h3 class="title small" id="frame-label">Fensterrahmen</h3><p class="hint">Farbige Kante um das Fenster</p></div>
+            <select id="frame" class="mini" aria-labelledby="frame-label"></select></div>
           </section>
           <section class="card grp">
           <h2 class="title sub">Tastenkürzel</h2>
@@ -260,6 +268,8 @@
               <span class="head-right"><button id="export" class="btn small">Exportieren</button><button id="import" class="btn small">Importieren</button></span></div>
             <div class="rule"><div><h3 class="title small">Zurücksetzen</h3><p class="hint">Alles auf den Auslieferungszustand</p></div>
               <button id="reset" class="btn small">Zurücksetzen …</button></div>
+            <div class="rule"><div><h3 class="title small" id="close-label">Beim Schließen</h3><p class="hint">Fenster schließen oder im Hintergrund weiterlaufen</p></div>
+              <select id="on-close" class="mini" aria-labelledby="close-label"></select></div>
             <div class="rule"><div><h3 class="title small">Mixpilot beenden</h3><p class="hint">Beendet auch den Audio-Kern</p></div>
               <button id="quit" class="btn small">Beenden</button></div>
           </div>
@@ -371,9 +381,9 @@
 <div id="soon" class="overlay" hidden>
   <div class="dialog" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="soon-title">
     <h1 id="soon-title">Coming soon</h1>
-    <p>Diese Funktion wird demnächst veröffentlicht.</p>
+    <p>This feature will be released soon.</p>
     <div class="actions">
-      <button id="soon-ok" class="btn primary">Alles klar</button>
+      <button id="soon-ok" class="btn primary">Got it</button>
     </div>
   </div>
 </div>

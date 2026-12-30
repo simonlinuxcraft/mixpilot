@@ -29,7 +29,7 @@ const versions = {
   'app/Cargo.toml': read('app/Cargo.toml').match(/^version = "(.+)"/m)?.[1],
   'app/tauri.conf.json': JSON.parse(read('app/tauri.conf.json')).version,
   'snap/snapcraft.yaml': read('snap/snapcraft.yaml').match(/^version: '(.+)'/m)?.[1],
-  'NEWS in app/ui/app.js': read('app/ui/app.js').match(/const NEWS = \[\s*\{\s*version: '(.+)'/)?.[1],
+  'NEWS in app/ui/app.js': read('app/ui/app.js').match(/const NEWS = \[[\s\S]*?version: '(.+)'/)?.[1],
   'CHANGELOG.md': read('CHANGELOG.md').match(/^## (\S+) - /m)?.[1],
 };
 if (new Set(Object.values(versions)).size !== 1) fails.push(`versions differ: ${JSON.stringify(versions)}`);

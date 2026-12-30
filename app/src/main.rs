@@ -50,7 +50,7 @@ fn core_binary() -> Option<PathBuf> {
 }
 
 /// Must match STATE_PROTO in the core.
-const STATE_PROTO: u64 = 9;
+const STATE_PROTO: u64 = 10;
 
 fn age(path: &std::path::Path) -> Option<std::time::Duration> {
     std::fs::metadata(path).and_then(|m| m.modified()).ok()?.elapsed().ok()
@@ -131,12 +131,7 @@ fn start_core() -> Result<(), String> {
         return Ok(());
     }
     let bin = core_binary().ok_or("Audio-Kern nicht gefunden")?;
-    let log_dir = env_dir("XDG_STATE_HOME", ".local/state").join("mixpilot");
-    std::fs::create_dir_all(&log_dir).map_err(|e| e.to_string())?;
-    // appended, so the last words of a crashed core survive the watchdog's next attempts
-    let log_path = log_dir.join("core.log");
-    rotate_log(&log_dir);
-    let log = std::fs::OpenOptions::new().create(true).append(true).open(&log_path).map_err(|e| e.to_string())?;
+    let log = open_log(&env_dir("XDG_STATE_HOME", ".local/state").join("mixpilot")).map_err(|e| e.to_string())?;
     let mut child = Command::new(bin)
         .stdin(Stdio::null())
         .stdout(log.try_clone().map_err(|e| e.to_string())?)
@@ -154,6 +149,17 @@ fn start_core() -> Result<(), String> {
     // reap it if it exits while the window is open, so no zombie is left
     std::thread::spawn(move || child.wait());
     Ok(())
+}
+
+fn open_log(log_dir: &std::path::Path) -> std::io::Result<std::fs::File> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::create_dir_all(log_dir)?;
+    let _ = std::fs::set_permissions(log_dir, std::fs::Permissions::from_mode(0o700));
+    rotate_log(log_dir);
+    // appended, so the last words of a crashed core survive the watchdog's next attempts
+    let log = std::fs::OpenOptions::new().create(true).append(true).open(log_dir.join("core.log"))?;
+    let _ = log.set_permissions(std::fs::Permissions::from_mode(0o600));
+    Ok(log)
 }
 
 /// Copy and truncate instead of rename: a running core keeps writing to the same file, appending.
@@ -276,6 +282,29 @@ fn keep_from_disk(cfg: &mut Value, disk: Option<&Value>) {
             cfg.as_object_mut().map(|o| o.remove("config_reset"));
         }
         Some(_) => {}
+    }
+}
+
+fn restore_held_eq(cfg: &mut Value) -> bool {
+    let Some(held) = cfg.as_object_mut().and_then(|o| o.remove("eq_held")) else { return false };
+    if let (Some(p), Some(g)) = (held["p"].as_str(), held["g"].as_array())
+        && g.len() == 10
+        && g.iter().all(Value::is_number)
+    {
+        let slot = if cfg["eq_presets"].get(p).is_some() { "eq_presets" } else { "eq_edits" };
+        if matches!(cfg[slot], Value::Object(_) | Value::Null) {
+            cfg[slot][p] = held["g"].clone();
+        }
+    }
+    true
+}
+
+fn leave_eq_before() {
+    let _lock = lock(&CONFIG_LOCK);
+    if let Ok(mut cfg) = get_config()
+        && restore_held_eq(&mut cfg)
+    {
+        let _ = write_config(&cfg);
     }
 }
 
@@ -890,6 +919,8 @@ async fn bug_info() -> Result<BugInfo, String> {
 
 #[derive(serde::Deserialize)]
 struct BugReport {
+    #[serde(default)]
+    kind: String,
     description: String,
     errors: String,
     #[serde(default)]
@@ -903,7 +934,12 @@ struct BugReport {
 }
 
 fn report_text(r: &BugReport) -> String {
-    let mut t = r.description.trim().to_string();
+    let kind = match r.kind.as_str() {
+        "idea" => "Type: Idea\n\n",
+        "fb" => "Type: Feedback\n\n",
+        _ => "",
+    };
+    let mut t = format!("{kind}{}", r.description.trim());
     if !r.errors.trim().is_empty() {
         t += &format!("\n\n--- Error messages ---\n{}", redact_home(r.errors.trim()));
     }
@@ -1006,10 +1042,10 @@ async fn open_bug_report(app: AppHandle, errors: Option<String>) -> Result<(), S
         return Ok(());
     }
     WebviewWindowBuilder::new(&app, "bugreport", WebviewUrl::App("bugreport.html".into()))
-        .title(tr("Fehler melden", "Report a bug"))
+        .title(tr("Fehler und Feedback", "Bugs and feedback"))
         .initialization_script(format!("{}window.BUG_ERRORS = {errors};", lang_script()))
         .inner_size(580.0, 680.0)
-        .min_inner_size(420.0, 480.0)
+        .min_inner_size(480.0, 600.0)
         .zoom_hotkeys_enabled(true)
         .decorations(false)
         .transparent(true)
@@ -1475,6 +1511,7 @@ fn main() {
             }
         }
     };
+    leave_eq_before();
     if let Err(e) = start_core() {
         eprintln!("mixpilot: {e}");
     }
@@ -1513,6 +1550,9 @@ fn main() {
             quit_app
         ])
         .on_window_event(|w, e| {
+            if w.label() == "main" && matches!(e, tauri::WindowEvent::Destroyed) {
+                leave_eq_before();
+            }
             // without a tray icon or a host showing it there is no way back to a hidden window: minimize instead
             let tauri::WindowEvent::CloseRequested { api, .. } = e else { return };
             if w.label() != "main" {
@@ -1619,6 +1659,7 @@ mod tests {
     #[test]
     fn report_sends_what_the_preview_showed() {
         let r = BugReport {
+            kind: String::new(),
             description: "it broke".into(),
             errors: String::new(),
             wish: "more presets".into(),
@@ -1668,6 +1709,23 @@ mod tests {
     }
 
     #[test]
+    fn log_is_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("mixpilot-logmode-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(dir.join("core.log"), b"old\n").unwrap();
+        std::fs::set_permissions(dir.join("core.log"), std::fs::Permissions::from_mode(0o664)).unwrap();
+        open_log(&dir).unwrap();
+        let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&dir), 0o700);
+        assert_eq!(mode(&dir.join("core.log")), 0o600);
+        assert_eq!(std::fs::read(dir.join("core.log")).unwrap(), b"old\n");
+        std::fs::remove_file(dir.join("core.log")).unwrap();
+        std::fs::remove_dir(&dir).unwrap();
+    }
+
+    #[test]
     fn mute_and_reset_note_come_from_disk() {
         let disk = serde_json::json!({ "auto": false, "mic": { "mute": true }, "config_reset": "/c/config.json.broken-1" });
         // Autopilot switched off in the tray while the window still holds it on
@@ -1682,5 +1740,29 @@ mod tests {
         let mut cfg = serde_json::json!({ "mic": { "mute": false } });
         keep_from_disk(&mut cfg, None);
         assert_eq!(cfg, serde_json::json!({ "mic": { "mute": false } }));
+    }
+
+    #[test]
+    fn held_eq_curve_comes_back() {
+        let own = serde_json::json!([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+        let mut cfg = serde_json::json!({ "eq_presets": { "Mine": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] }, "eq_held": { "p": "Mine", "g": own } });
+        assert!(restore_held_eq(&mut cfg));
+        assert_eq!(cfg, serde_json::json!({ "eq_presets": { "Mine": own } }));
+        let mut cfg = serde_json::json!({ "eq_presets": {}, "eq_held": { "p": "bass", "g": own } });
+        assert!(restore_held_eq(&mut cfg));
+        assert_eq!(cfg, serde_json::json!({ "eq_presets": {}, "eq_edits": { "bass": own } }));
+        for (broken, left) in [
+            (serde_json::json!({ "eq_held": { "p": "bass", "g": [1, 2] } }), serde_json::json!({})),
+            (serde_json::json!({ "eq_held": { "p": "bass", "g": ["a", 0, 0, 0, 0, 0, 0, 0, 0, 0] } }), serde_json::json!({})),
+            (serde_json::json!({ "eq_held": 5 }), serde_json::json!({})),
+            (serde_json::json!({ "eq_edits": [], "eq_held": { "p": "bass", "g": own } }), serde_json::json!({ "eq_edits": [] })),
+        ] {
+            let mut cfg = broken;
+            assert!(restore_held_eq(&mut cfg));
+            assert_eq!(cfg, left);
+        }
+        let mut cfg = serde_json::json!({ "eq_edits": { "bass": own } });
+        assert!(!restore_held_eq(&mut cfg));
+        assert_eq!(cfg, serde_json::json!({ "eq_edits": { "bass": own } }));
     }
 }

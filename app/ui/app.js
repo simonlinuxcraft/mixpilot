@@ -251,6 +251,7 @@ function defaults(c) {
   c.profiles = Object.assign(Object.create(null), c.profiles && typeof c.profiles === 'object' && !Array.isArray(c.profiles) ? c.profiles : {});
   if (!(c.profile in c.profiles)) c.profile = '';
   c.mic_devices = Object.assign(Object.create(null), c.mic_devices);
+  c.device_profiles = Object.assign(Object.create(null), c.device_profiles && typeof c.device_profiles === 'object' && !Array.isArray(c.device_profiles) ? c.device_profiles : {});
   // no prototype: a preset named "__proto__" or "toString" is a plain key, never an inherited one
   c.eq_presets = Object.assign(Object.create(null), curves(c.eq_presets));
   c.eq_edits = Object.fromEntries(Object.entries(curves(c.eq_edits)).filter(([k]) => isBuiltIn(k)));
@@ -491,6 +492,12 @@ function strip(id, label, master) {
   fader.setAttribute('aria-label', t('{0} Lautstärke', label));
   fwrap.append(fader);
   body.append(meter, fwrap);
+  if (!master) {
+    const scale = el('div', 'scale');
+    scale.setAttribute('aria-hidden', 'true');
+    for (const db of [0, 6, 12, 24, 48]) scale.appendChild(el('span', null, String(db))).style.setProperty('--at', String(1 - Math.pow(10, -db / 60)));
+    fwrap.before(scale);
+  }
   const value = el('input', 'value');
   const apps = el('div', 'appchips');
   root.append(head, apps, body, value);
@@ -581,6 +588,96 @@ function strip(id, label, master) {
   return root;
 }
 
+// The small window: faders, mute and ChatMix only, to keep open next to a game.
+function buildCompact() {
+  const box = $('compact');
+  for (const [id, label] of [...CHANNELS, ['master', 'Master']]) {
+    const master = id === 'master';
+    const row = el('div', master ? 'c-row master' : 'c-row');
+    row.style.setProperty('--ch', `var(--ch-${id})`);
+    row.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[id]}"></path></svg>`;
+    const r = el('input', 'hz');
+    Object.assign(r, { type: 'range', min: 0, max: 100, step: 1 });
+    r.setAttribute('aria-label', t('{0} Lautstärke', label));
+    const val = el('span', 'mono');
+    const mute = el('button', 'mute');
+    mute.innerHTML = MUTE_ICON;
+    mute.setAttribute('aria-label', t('{0} stumm', label));
+    let moved = 0;
+    r.addEventListener('input', () => (moved = Date.now()));
+    if (master) {
+      r.addEventListener('pointerdown', () => (masterTouched = Date.now()));
+      r.addEventListener('input', () => { setMaster(Number(r.value)); paintAll(); });
+      mute.addEventListener('click', async () => {
+        masterDev.mute = !masterDev.mute;
+        masterTouched = Date.now();
+        paintAll();
+        await invoke('set_master_mute', { mute: masterDev.mute }).catch(showError);
+      });
+    } else {
+      r.addEventListener('input', change(() => (cfg[id].volume = Number(r.value))));
+      mute.addEventListener('click', change(() => (cfg[id].mute = !cfg[id].mute)));
+    }
+    row.append(el('span', 'c-name', label), r, val, mute);
+    box.append(row);
+    painters.push(() => {
+      const muted = master ? masterDev.mute : cfg[id].mute;
+      if (Date.now() - moved > 800) {
+        if (master) r.max = masterDev.volume > 100 ? 150 : 100;
+        r.value = master ? masterDev.volume : cfg[id].volume;
+      }
+      const level = master ? (masterDev.known ? `${masterDev.volume} %` : t('kein Gerät')) : fdb(cfg[id].volume);
+      val.textContent = muted ? t('stumm') : level;
+      valueText(r, muted ? `${level}, ${t('stumm')}` : level);
+      mute.setAttribute('aria-pressed', String(muted));
+    });
+  }
+  const cm = el('div', 'c-row c-cm');
+  const r = el('input', 'hz');
+  Object.assign(r, { type: 'range', min: -100, max: 100, step: 5 });
+  r.setAttribute('aria-label', t('ChatMix zwischen Game und Chat'));
+  let moved = 0;
+  r.addEventListener('input', change(() => { moved = Date.now(); cfg.chatmix = Number(r.value); }));
+  const [game, chat] = [el('span', 'mono'), el('span', 'mono')];
+  cm.append(el('span', 'c-name', 'ChatMix'), game, r, chat);
+  box.append(cm);
+  painters.push(() => {
+    const c = Math.round(50 + cfg.chatmix / 2);
+    if (Date.now() - moved > 800) r.value = cfg.chatmix;
+    game.textContent = `Game ${100 - c}`;
+    chat.textContent = `${c} Chat`;
+    valueText(r, `Game ${100 - c} %, Chat ${c} %`);
+  });
+  $('win-compact').addEventListener('click', () => setCompact(false));
+  $('to-compact').addEventListener('click', () => setCompact(true));
+}
+let wasMax = false;
+async function setCompact(on) {
+  eqLeave();
+  const root = document.documentElement;
+  if (on) root.dataset.compact = '';
+  else delete root.dataset.compact;
+  $('compact').hidden = !on;
+  $(on ? 'win-compact' : 'to-compact').focus();
+  const win = window.__TAURI__.window?.getCurrentWindow?.();
+  const Size = window.__TAURI__.dpi?.LogicalSize;
+  if (!win || !Size) return;
+  try {
+    if (on) wasMax = await win.isMaximized();
+    await win.unmaximize();
+    if (on) {
+      await win.setMinSize(new Size(440, 400));
+      await win.setSize(new Size(440, 400));
+    } else {
+      await win.setSize(new Size(1000, 720));
+      await win.setMinSize(new Size(1000, 720));
+      if (wasMax) await win.maximize();
+    }
+  } catch (e) {
+    showError(e);
+  }
+}
+
 function paintCardsMixer() {
   const c = cfg.chatmix;
   const chat = Math.round(50 + c / 2), game = 100 - chat;
@@ -603,7 +700,58 @@ let naming = false;
 let selBand = 2;
 let paintSpectrum = () => {};
 
+function setCurve(p, g) {
+  if (isBuiltIn(p)) {
+    if (g.every((x, j) => x === EQ_BUILTIN[p][j])) delete cfg.eq_edits[p];
+    else cfg.eq_edits[p] = g.slice();
+  } else if (cfg.eq_presets[p]) {
+    cfg.eq_presets[p] = g.slice();
+  }
+}
+const eqUndo = [];
+const eqRedo = [];
+const eqBase = {};
+let eqStepAt = 0;
+const eqBefore = (p) => (isBuiltIn(p) ? EQ_BUILTIN[p] : eqBase[p]);
+function eqListen(before) {
+  if (!before && cfg.eq_held) {
+    setCurve(cfg.eq_held.p, cfg.eq_held.g);
+    delete cfg.eq_held;
+  } else if (before && !cfg.eq_held && eqBefore(selP)) {
+    cfg.eq_held = { p: selP, g: curveOf(selP).slice() };
+    setCurve(selP, eqBefore(selP));
+  }
+}
+function eqLeave() {
+  if (!cfg?.eq_held) return;
+  eqListen(false);
+  paintAll();
+  save();
+}
+function eqStep(band) {
+  eqListen(false);
+  const last = eqUndo[eqUndo.length - 1];
+  if (!(last && last.p === selP && last.band === band && Date.now() - eqStepAt < 800)) {
+    eqUndo.push({ p: selP, band, g: curveOf(selP).slice() });
+    if (eqUndo.length > 50) eqUndo.shift();
+    eqBase[selP] ??= curveOf(selP).slice();
+  }
+  eqStepAt = Date.now();
+  eqRedo.length = 0;
+}
+function eqBack(from, to) {
+  eqListen(false);
+  let s = from.pop();
+  while (s && !isBuiltIn(s.p) && !cfg.eq_presets[s.p]) s = from.pop();
+  if (!s) return;
+  to.push({ p: s.p, band: -1, g: curveOf(s.p).slice() });
+  setCurve(s.p, s.g);
+  selP = s.p;
+  eqStepAt = 0;
+}
+
 function setBand(i, v) {
+  eqStep(i);
   if (isBuiltIn(selP)) {
     const g = curveOf(selP).slice();
     g[i] = v;
@@ -636,6 +784,7 @@ function nameField() {
       msg.textContent = t(taken);
       return;
     }
+    eqListen(false);
     cfg.eq_presets[n] = curveOf(selP).slice();
     selP = n;
     if (editFor) cfg[editFor].eq = n;
@@ -682,13 +831,15 @@ function presetChips(box) {
     sel.setAttribute('aria-label', t('Preset wählen'));
     for (const p of presetKeys()) sel.append(new Option(presetLabel(p), p));
     sel.value = selP;
-    sel.addEventListener('change', () => { selP = sel.value; naming = false; paintAll(); });
+    sel.addEventListener('change', () => { eqLeave(); selP = sel.value; naming = false; paintAll(); });
     box.append(sel);
     if (edited) {
       chip(t('Zurücksetzen'), 'reset', 'ghost', change(() => delete cfg.eq_edits[selP]), t('Preset {0} zurücksetzen', presetLabel(selP)));
     } else if (!isBuiltIn(selP)) {
       chip(t('Löschen'), 'delete', 'ghost', change(() => {
+        eqListen(false);
         delete cfg.eq_presets[selP];
+        delete eqBase[selP];
         for (const [id] of CHANNELS) if (cfg[id].eq === selP) cfg[id].eq = 'flat';
         selP = 'flat';
       }), t('Preset {0} löschen', selP));
@@ -868,6 +1019,7 @@ function buildSound() {
     if (on) cfg.bass = cfg.bass_last || 50;
     else { cfg.bass_last = cfg.bass; cfg.bass = 0; }
   });
+  bindRange('bass-range', () => cfg.bass, (v) => (cfg.bass = v), () => `${cfg.bass} %`);
   numField($('bass-value'), { label: t('Bass Boost in Prozent'), get: () => cfg.bass, set: (v) => (cfg.bass = Math.round(v)), min: 0, max: 100, show: () => `${cfg.bass} %` });
   painters.push(() => ($('fx-bass').title = cfg.bass ? t('+{0} dB unter 100 Hz, mit Schutz gegen Übersteuern.', (cfg.bass * 0.12).toFixed(1)) : t('Aus.')));
   buttonGroup('autovol', AUTOVOL, () => cfg.auto_volume, (v) => (cfg.auto_volume = v));
@@ -887,36 +1039,83 @@ function buildSound() {
     const box = el('div', 'band');
     const val = numField(el('input'), {
       label: `Band ${f} Hz in dB`,
-      get: () => curveOf(selP)[i],
+      get: () => (cfg.eq_held?.p === selP ? cfg.eq_held.g : curveOf(selP))[i],
       set: (v) => setBand(i, Math.round(v * 2) / 2),
       min: -12, max: 12, step: 0.5,
       show: () => sgn(curveOf(selP)[i]),
     });
-    val.addEventListener('focus', () => { selBand = i; paintAll(); });
-    box.append(val, el('span', 'mono freq', `${f} Hz`));
+    val.addEventListener('focus', () => { eqLeave(); selBand = i; paintAll(); });
+    const line = el('div', 'stepline');
+    line.append(val);
+    box.append(line, el('span', 'mono freq', `${f} Hz`));
     bands.append(box);
     return box;
   });
-  const step = (d) => change(() => setBand(selBand, Math.max(-12, Math.min(12, curveOf(selP)[selBand] + d))));
-  $('eq-dec').addEventListener('click', step(-0.5));
-  $('eq-inc').addEventListener('click', step(0.5));
-  $('eq-reset').addEventListener('click', change(() => { delete cfg.eq_edits[selP]; }));
+  const step = (d) => change(() => {
+    eqListen(false);
+    const v = Math.max(-12, Math.min(12, curveOf(selP)[selBand] + d));
+    if (v !== curveOf(selP)[selBand]) setBand(selBand, v);
+  });
+  const stepBtn = (id, sign, d, label) => {
+    const b = el('button', 'btn small', sign);
+    b.id = id;
+    b.setAttribute('aria-label', label);
+    b.addEventListener('click', step(d));
+    return b;
+  };
+  const dec = stepBtn('eq-dec', '−', -0.5, t('Gewähltes Band 0,5 dB leiser'));
+  const inc = stepBtn('eq-inc', '+', 0.5, t('Gewähltes Band 0,5 dB lauter'));
+  $('eq-reset').addEventListener('click', change(() => { eqStep(-1); delete cfg.eq_edits[selP]; }));
+  $('eq-undo').addEventListener('click', change(() => eqBack(eqUndo, eqRedo)));
+  $('eq-redo').addEventListener('click', change(() => eqBack(eqRedo, eqUndo)));
+  $('eq-now').addEventListener('click', change(() => eqListen(false)));
+  $('eq-before').addEventListener('click', change(() => eqListen(true)));
+  addEventListener('pagehide', eqLeave);
+  if (cfg.eq_held) {
+    const g = cfg.eq_held.g;
+    if (!(Array.isArray(g) && g.length === FREQ.length && g.every(Number.isFinite))) delete cfg.eq_held;
+    eqListen(false);
+    save();
+  }
+  const useChips = CHANNELS.map(([id, label]) => {
+    const b = el('button', 'usechip');
+    b.style.setProperty('--ch', `var(--ch-${id})`);
+    b.append(el('i'), label);
+    b.addEventListener('click', change(() => (cfg[id].eq = chPreset(id) === selP ? 'flat' : selP)));
+    $('eq-use').append(b);
+    return [id, label, b];
+  });
   for (const v of [12, 9, 6, 3, 0, -3, -6, -9, -12]) $('eq-axis').appendChild(el('span', v ? null : 'zero', (v > 0 ? '+' : '') + v)).style.top = `${(120 - v * 9) / 2.4}%`;
   const paintChart = eqChart($('eq-chart'));
   paintSpectrum = paintChart.spectrum;
   painters.push(() => {
     if (!isBuiltIn(selP) && !cfg.eq_presets[selP]) selP = 'flat';
+    if (cfg.eq_held && cfg.eq_held.p !== selP) eqListen(false);
+    const before = eqBefore(selP);
+    const differs = !!cfg.eq_held || (!!before && curveOf(selP).some((v, i) => v !== before[i]));
+    $('eq-now').setAttribute('aria-pressed', String(!cfg.eq_held));
+    $('eq-before').setAttribute('aria-pressed', String(!!cfg.eq_held));
+    $('eq-now').disabled = $('eq-before').disabled = !differs;
+    $('eq-undo').disabled = !eqUndo.length;
+    $('eq-redo').disabled = !eqRedo.length;
+    for (const [id, label, b] of useChips) {
+      const on = chPreset(id) === selP;
+      b.setAttribute('aria-pressed', String(on));
+      b.disabled = on && selP === 'flat';
+      b.title = on ? t('{0} benutzt dieses Preset. Klick stellt den Kanal auf Flat.', label) : t('{0} auf dieses Preset stellen', label);
+    }
     const used = CHANNELS.filter(([id]) => chPreset(id) === selP).map(([, l]) => l);
-    $('eq-name').textContent = isBuiltIn(selP) && cfg.eq_edits[selP] ? t('(geändert)') : '';
-    $('eq-reset').disabled = !(isBuiltIn(selP) && cfg.eq_edits[selP]);
+    const edited = isBuiltIn(selP) && (cfg.eq_edits[selP] || cfg.eq_held);
+    $('eq-name').textContent = edited ? t('(geändert)') : '';
+    $('eq-reset').disabled = !edited;
     $('eq-presets').title = used.length ? t('Benutzt von {0}. Änderungen hörst du dort sofort.', used.join(', '))
       : t('Kein Kanal benutzt dieses Preset. Im Mixer wählst du es über den EQ-Knopf eines Kanals.');
     paintChips();
     const g = curveOf(selP);
     bandEls.forEach((box, i) => box.classList.toggle('sel', i === selBand));
     document.querySelector('.eqcard').classList.toggle('off', !cfg.eq_on);
-    $('eq-sel').textContent = sdb(g[selBand]);
-    $('eq-sel').title = `${FREQ[selBand]} Hz`;
+    const line = bandEls[selBand].firstChild;
+    if (dec.parentNode !== line) { line.prepend(dec); line.append(inc); }
     paintChart(g);
   });
 }
@@ -1027,6 +1226,7 @@ let setMicInMeter = () => {};
 function buildMic() {
   setMicMeter = levelMeter($('mic-meter'));
   setMicInMeter = levelMeter($('mic-in-meter'));
+  $('mic-in-meter').append(Object.assign(el('b', 'thr'), { hidden: true, title: t('Schwelle des Noise Gate') }));
   painters.push(() => ($('voice-text').textContent = VOICE_TEXT[mic().voice] || ''));
   buttonGroup('noise', NOISE, () => mic().noise, (v) => setMic('noise', v));
   buttonGroup('deess', NOISE, () => mic().deess, (v) => setMic('deess', v));
@@ -1043,7 +1243,6 @@ function buildMic() {
   $('mic-gain').disabled = $('gain-text').disabled = true;
   numField($('gain-text'), { label: t('Eingangspegel in Prozent'), get: level, set: setLevel, min: 0, max: 100, show: () => `${level()} %` });
   bindSwitch('agc', () => mic().agc, (v) => setMic('agc', v));
-  bindSwitch('diag', () => cfg.diagnostics, (v) => (cfg.diagnostics = v));
   bindSwitch('gate', () => mic().gate, (v) => setMic('gate', v));
   bindSwitch('monitor', () => cfg.mic.monitor, (v) => (cfg.mic.monitor = v));
   // The desktop owns the key: switching on asks for it once in the desktop's own dialog.
@@ -1198,6 +1397,8 @@ async function refreshDevices() {
   try {
     devices = await invoke('list_devices');
     paintDevices();
+    deviceProfile();
+    paintDevProfiles();
   } catch (e) {
     showError(e);
   }
@@ -1207,7 +1408,7 @@ function bindDevices() {
   for (const key of ['output', 'input']) {
     for (const s of document.querySelectorAll(`.${key}-select`)) {
       s.addEventListener('focus', refreshDevices);
-      s.addEventListener('change', () => { devCfg()[key] = s.value; if (cfg) save(); paintDevices(); });
+      s.addEventListener('change', () => { devCfg()[key] = s.value; if (cfg) save(); paintDevices(); deviceProfile(true); paintDevProfiles(); });
     }
   }
 }
@@ -1227,6 +1428,56 @@ const profileChanged = () => {
   if (!p) return false;
   return PROFILE_KEYS.some((k) => now[k] !== p[k]) || CHANNELS.some(([id]) => ['volume', 'mute', 'eq'].some((k) => now[id][k] !== p[id]?.[k]));
 };
+
+const realSinks = () => devices.sinks.filter((d) => !d.name.startsWith('mixpilot'));
+const outputNow = () => (cfg && realSinks().some((d) => d.name === cfg.output) ? cfg.output : devices.default_sink);
+let outputSeen = null;
+let outputWait = null;
+function deviceProfile(sure) {
+  const out = outputNow();
+  if (!initialized || !out || out.startsWith('mixpilot')) return;
+  if (!sure && outputSeen !== null && out !== outputSeen && out !== outputWait) return void (outputWait = out);
+  outputWait = null;
+  const name = cfg.device_profiles[out];
+  if (outputSeen !== null && out !== outputSeen && name in cfg.profiles && name !== cfg.profile) {
+    applyProfile(name);
+    paintAll();
+    save();
+  }
+  outputSeen = out;
+}
+let devProfilesKey = '';
+function paintDevProfiles() {
+  const box = $('devprofs');
+  if (!initialized || box.contains(document.activeElement)) return;
+  const names = Object.keys(cfg.profiles);
+  const sinks = realSinks();
+  const key = JSON.stringify([sinks.map((d) => [d.name, d.description]), names, cfg.device_profiles, outputNow()]);
+  if (key === devProfilesKey) return;
+  devProfilesKey = key;
+  box.replaceChildren();
+  if (!names.length) box.append(el('p', 'hint', t('Lege oben ein Profil an, dann kannst du es hier einem Gerät zuordnen.')));
+  else if (!sinks.length) box.append(el('p', 'hint', t('Kein Ausgabegerät gefunden.')));
+  else for (const d of sinks) {
+    const active = d.name === outputNow();
+    const row = el('div', 'app-row');
+    const info = el('div');
+    info.append(el('div', 'title small', d.description));
+    row.title = active ? t('gerade aktiv') : t('verbunden');
+    const s = el('select');
+    s.setAttribute('aria-label', t('Profil für {0}', d.description));
+    s.add(new Option(t('Kein Profil'), ''));
+    for (const n of names) s.add(new Option(n, n));
+    s.value = cfg.device_profiles[d.name] in cfg.profiles ? cfg.device_profiles[d.name] : '';
+    s.addEventListener('change', () => {
+      if (s.value) cfg.device_profiles[d.name] = s.value;
+      else delete cfg.device_profiles[d.name];
+      save();
+    });
+    row.append(el('span', active ? 'dot on' : 'dot'), info, s);
+    box.append(row);
+  }
+}
 
 function applyProfile(name) {
   const p = Object(cfg.profiles[name]);
@@ -1252,7 +1503,11 @@ function buildProfiles() {
     const v = sel.value;
     if (v === '!new') return naming(true);
     if (v === '!update') cfg.profiles[cfg.profile] = profileNow();
-    else if (v === '!delete') { delete cfg.profiles[cfg.profile]; cfg.profile = ''; }
+    else if (v === '!delete') {
+      for (const k of Object.keys(cfg.device_profiles)) if (cfg.device_profiles[k] === cfg.profile) delete cfg.device_profiles[k];
+      delete cfg.profiles[cfg.profile];
+      cfg.profile = '';
+    }
     else if (v.startsWith('p:')) applyProfile(v.slice(2));
     paintAll();
     save();
@@ -1314,7 +1569,8 @@ function buildAuto() {
   bindSwitch('auto-limiter', () => cfg.limiter, (v) => (cfg.limiter = v));
   bindSwitch('auto-agc', () => mic().agc, (v) => setMic('agc', v));
   painters.push(() => {
-    $('guard-state').textContent = mic().agc ? t('aktiv') : t('aus, braucht die Pegelautomatik');
+    $('guard-state').textContent = mic().agc ? t('aktiv') : t('aus');
+    $('guard-state').title = mic().agc ? '' : t('aus, braucht die Pegelautomatik');
     $('guard-state').classList.toggle('off', !mic().agc);
   });
   const av = $('auto-autovol');
@@ -1327,14 +1583,16 @@ function buildAuto() {
   });
   for (const b of document.querySelectorAll('.pagelink')) b.addEventListener('click', () => $(`tabbtn-${b.dataset.go}`).click());
   const duck = $('duck-db');
-  for (const db of [6, 9, 12, 18, 24]) duck.add(new Option(String(db), String(db)));
+  for (const db of [6, 9, 12, 18, 24]) duck.add(new Option(`${db} dB`, String(db)));
   duck.addEventListener('change', change(() => (cfg.duck_db = Number(duck.value))));
   painters.push(() => (duck.value = String(cfg.duck_db)));
   bindSwitch('auto-route', () => cfg.auto_route, (v) => (cfg.auto_route = v));
+  buttonGroup('event-filter', [['all', t('Alle')], ['mic', t('Mikrofon')], ['app', 'Apps']], () => eventFilter, (v) => (eventFilter = v));
+  painters.push(() => paintEvents(allEvents));
   bindSwitch('night', () => cfg.night.enabled, (v) => (cfg.night.enabled = v));
   for (const [id, key] of [['night-from', 'from'], ['night-to', 'to']]) {
     const s = $(id);
-    for (let h = 0; h < 24; h++) s.add(new Option(String(h).padStart(2, '0'), String(h)));
+    for (let h = 0; h < 24; h++) s.add(new Option(`${String(h).padStart(2, '0')} ${key === 'to' ? t('Uhr') : ''}`.trim(), String(h)));
     s.addEventListener('change', change(() => (cfg.night[key] = Number(s.value))));
     const other = key === 'from' ? 'to' : 'from';
     painters.push(() => {
@@ -1428,27 +1686,77 @@ function paintLast(duckDb) {
   shownLast = text;
   $('last-time').textContent = time;
   $('last-event').textContent = text;
+  $('to-history').setAttribute('aria-label', `${t('Verlauf')}: ${time} ${text}`);
   document.querySelector('.lastline').classList.toggle('live', ducked);
   for (const id of ['game', 'media', 'music']) strips[id]?.dot.closest('.strip').classList.toggle('ducked', ducked);
 }
+const eventKind = (k) => (k.startsWith('mic_') || k === 'input' ? 'mic' : ['sorted', 'moved', 'direct', 'easyeffects'].includes(k) ? 'app' : 'dev');
+let eventFilter = 'all';
+let allEvents = [];
 function paintEvents(events) {
-  const key = JSON.stringify(events);
+  allEvents = events;
+  const key = JSON.stringify([events, eventFilter, apps.map((a) => [a.key, a.channel]), cfg.rules]);
   if (key === eventsKey) return;
   eventsKey = key;
   const ul = $('events');
   ul.replaceChildren();
-  if (!events.length) ul.append(el('li', 'hint', t('Noch nichts passiert.')));
   const last = events[events.length - 1];
   lastEvent = last ? [last.time, eventText(last)] : ['', t('Noch nichts passiert.')];
   shownLast = '';
-  for (const e of events.slice(-4).reverse()) {
+  const shown = events.filter((e) => eventFilter === 'all' || eventKind(e.key) === eventFilter);
+  if (!shown.length) ul.append(el('li', 'hint', t('Noch nichts passiert.')));
+  for (const e of shown.slice(-30).reverse()) {
     const li = el('li');
-    li.append(el('span', 'mono', e.time), el('span', null, eventText(e)));
+    li.append(el('span', 'mono', e.time), el('i', `ev k-${eventKind(e.key)}`), el('span', 'ev-t', eventText(e)));
+    const a = e.key === 'sorted' ? apps.find((x) => x.name === e.args?.[0]) : null;
+    if (a && CHANNELS.some(([id]) => id === a.channel) && !cfg.rules.some((r) => r.user && r.match === a.key)) {
+      const undo = el('button', 'linkbtn', t('Rückgängig'));
+      undo.title = t('{0} nicht mehr einsortieren', a.name);
+      undo.addEventListener('click', () => { assign(a.key, 'none'); paintApps(true); paintEvents(allEvents); });
+      li.append(undo);
+    }
     ul.append(li);
   }
 }
 
 // ---------- live state ----------
+let shownChain = '';
+function paintChain(s, lv) {
+  const live = !!s.mic_active && !cfg.mic.mute;
+  const m = mic();
+  const db = (v) => `${v < 0 ? '\u2212' : v > 0 ? '+' : ''}${Math.abs(Math.round(v))} dB`;
+  const off = t('aus');
+  const agc = Math.round(lv.mic_agc_db ?? 0), nr = Math.round(lv.mic_nr_db ?? 0), de = Math.round(lv.mic_deess_db ?? 0);
+  const open = (lv.mic_gate ?? 0) > 0.5;
+  const thr = live && m.gate && m.noise === 'off' && lv.mic_gate_thr > 0 ? Math.round(frac(lv.mic_gate_thr) * 100) : 0;
+  const rows = [
+    ['st-agc', live && m.agc, db(agc), Math.abs(agc) / 30],
+    ['st-nr', live && m.noise !== 'off', db(nr), -nr / 30],
+    ['st-gate', live && m.gate, open ? t('offen') : t('zu'), open ? 1 : 0],
+    ['st-deess', live && m.deess !== 'off', db(de), -de / 18],
+  ];
+  const key = JSON.stringify([rows, thr, live]);
+  if (key === shownChain) return;
+  shownChain = key;
+  for (const [id, on, text, f] of rows) {
+    const box = $(id);
+    box.classList.toggle('idle', !on);
+    box.lastElementChild.textContent = on ? text : live ? off : '';
+    const bar = box.querySelector('.st-bar i');
+    if (bar) bar.style.width = `${on ? Math.max(0, Math.min(1, f)) * 100 : 0}%`;
+    else box.querySelector('.st-led').classList.toggle('on', !!on && f > 0);
+  }
+  const mark = $('mic-in-meter').querySelector('.thr');
+  mark.hidden = !thr;
+  mark.style.left = `calc(6px + (100% - 12px) * ${thr / 100})`;
+}
+let shownLimit = null;
+function paintLimiter(db) {
+  if (db === shownLimit) return;
+  shownLimit = db;
+  $('limiter-gr').firstElementChild.style.width = `${Math.min(100, -db * 100 / 12)}%`;
+  $('limiter-db').textContent = `${db < 0 ? '\u2212' : ''}${-db} dB`;
+}
 let micLevel = 0;
 let micInLevel = 0;
 let clippedAt = 0;
@@ -1458,25 +1766,21 @@ let shownDiag = '';
 function paintDiag(s, lv) {
   const d = s.mic_diag || {};
   const db = (v, unit, sign) => (Number.isFinite(v) ? `${sign && v > 0 ? '+' : ''}${Math.round(v)} ${unit}` : '?');
-  const tiles = !cfg.diagnostics || !s.mic_active ? [] : [
-    [t('Eingangspegel'), s.mic_level != null ? `${s.mic_level} %` : '?'],
+  const tiles = !s.mic_active ? [] : [
     [t('Spitzenpegel'), lv.mic_raw > 0 ? db(20 * Math.log10(lv.mic_raw), 'dBFS') : '?'],
     [t('Grundrauschen'), db(d.hiss, 'dBFS')],
-    [t('Pegelautomatik'), mic().agc ? db(lv.mic_agc_db, 'dB', true) : t('aus'), mic().agc ? `${t('max.')} ${db(d.limit, 'dB', true)}` : ''],
     [t('Übersteuerung (3 s)'), String(d.clips ?? 0)],
     [t('Abgesenkt um'), t('{0} Schritte', d.steps ?? 0)],
   ];
-  const key = JSON.stringify(tiles) + s.mic_active + cfg.diagnostics + (s.mic_device || '') + !!s.no_core;
+  const key = JSON.stringify(tiles) + s.mic_active + (s.mic_device || '') + !!s.no_core;
   if (key === shownDiag) return;
   shownDiag = key;
   const box = $('diag-text');
   box.title = tiles.length ? t('Gerät: {0}', s.mic_device || '?') : '';
   if (!tiles.length) {
-    box.hidden = !cfg.diagnostics;
     box.replaceChildren(el('p', 'hint', s.no_core ? t('Der Audio-Kern läuft nicht.') : t('Das Mikrofon ist gerade aus.')));
     return;
   }
-  box.hidden = false;
   box.replaceChildren(...tiles.map(([label, value, tip]) => {
     const tile = el('div', 'tile');
     tile.title = tip || '';
@@ -1567,6 +1871,7 @@ async function tickOnce() {
   if (!(lv.mic_raw >= 0 && lv.mic_raw <= 0.0003) || cfg.mic.mute) soundAt = Date.now();
   paintGainHint(Date.now() - clippedAt < 5000 ? 'clip' : Date.now() - soundAt > 10000 ? 'silent' : '');
   paintDiag(s, lv);
+  if (tab === 'mic') paintChain(s, lv);
   micLevel = lv.mic >= 0 ? decay(micLevel, frac(lv.mic)) : 0;
   micInLevel = lv.mic_in >= 0 ? decay(micInLevel, frac(lv.mic_in)) : 0;
   setMicMeter(micLevel);
@@ -1576,6 +1881,7 @@ async function tickOnce() {
   $('mic-state').classList.toggle('off', !cfg.mic.mute && !s.mic_active);
   if (s.events) paintEvents(s.events);
   paintLast(lv.duck_db ?? 0);
+  if (tab === 'sound') paintLimiter(cfg.limiter ? Math.min(0, Math.round(lv.limiter_db ?? 0)) : 0);
   paintSpectrum(tab === 'sound' && !calm() ? lv.spectrum : null);
   apps = s.apps || [];
   paintApps();
@@ -1687,6 +1993,39 @@ async function runChecks() {
 // ---------- what's new ----------
 // Shown once after an update. `version` stays null until the release that ships it sets it.
 const NEWS = [
+  {
+    version: null,
+    title: 'Neue Oberfläche, zwei Looks',
+    items: [
+      {
+        art: 'look',
+        title: 'Such dir deinen Look aus',
+        points: [
+          'Der Look Mixpilot hat Tasten und Rahmen, Alternativ ist flach und ruhig',
+          'Stell die Farben auf Bunt, dann bekommt jeder Kanal seine eigene',
+          'Lieber Schwarz als Dunkelblau? Dann schalte den Dunkelmodus ein',
+          'Das und den Fensterrahmen stellst du unter dem Zahnrad oben rechts ein',
+        ],
+      },
+      {
+        art: 'compact',
+        title: 'Der Mixer in klein',
+        points: [
+          'Die Kompaktansicht zeigt nur die Regler, in einem kleinen Fenster',
+          'Gut für den zweiten Bildschirm oder eine Ecke vom Desktop',
+          'Du öffnest sie unten rechts im Mixer, zurück geht es über die Titelleiste',
+        ],
+      },
+      {
+        art: 'chain',
+        title: 'Jedes Mikrofon merkt sich seine Einstellungen',
+        points: [
+          'Wechselst du vom Headset zum Tischmikrofon, stellt Mixpilot mit um',
+          'Im Signalweg siehst du live, was jede Stufe mit deiner Stimme macht',
+        ],
+      },
+    ],
+  },
   {
     version: '0.0.9',
     title: 'Profile und ruhiger Chat',
@@ -2003,7 +2342,35 @@ function errorArt(box) {
   return () => {};
 }
 
-const NEWS_ART = { mute: muteArt, mixer: mixerArt, monitor: monitorArt, reset: resetArt, error: errorArt };
+const newsShot = (name) => `news/${name}-${LANG === 'de' ? 'de' : 'en'}.png`;
+
+const shotArt = (name, width, height) => (box) => {
+  box.append(Object.assign(el('img', 'shot'), { src: newsShot(name), alt: '', width, height }));
+  return () => {};
+};
+
+function lookArt(box) {
+  const art = el('div', 'lookart');
+  art.inert = true;
+  const states = [['mixpilot', t('Look'), 'Mixpilot'], ['alt', t('Look'), t('Alternativ')], ['color', t('Farben'), t('Bunt')], ['dark', t('Dunkelmodus'), t('an')]];
+  [...states, states[0]].forEach(([file, name, value], n) => {
+    const steps = el('div', 'steps');
+    states.forEach((_, i) => steps.append(el('i', i === n % states.length ? 'on' : null)));
+    const cap = el('div', 'lookcap');
+    cap.append(el('span', null, name), el('b', null, value), steps);
+    const img = el('img');
+    img.src = newsShot(`look-${file}`);
+    img.alt = '';
+    const layer = el('div', 'looklayer');
+    layer.append(img, cap);
+    art.append(layer);
+  });
+  art.append(el('i', 'lookedge'));
+  box.append(art);
+  return () => {};
+}
+
+const NEWS_ART = { mute: muteArt, mixer: mixerArt, monitor: monitorArt, reset: resetArt, error: errorArt, look: lookArt, compact: shotArt('compact', 123, 112), chain: shotArt('chain', 288, 102) };
 let newsTimer = null;
 
 function openNews(entry) {
@@ -2041,7 +2408,7 @@ function closeNews() {
 // The about dialog shows the notes of this version, or the newest ones in a development build.
 async function showNews() {
   const a = await invoke('app_info').catch(() => null);
-  const entry = NEWS.find((n) => n.version === a?.version) || NEWS[0];
+  const entry = NEWS.find((n) => !n.version || n.version === a?.version) || NEWS[0];
   openNews(entry);
 }
 
@@ -2136,6 +2503,7 @@ async function init() {
   const box = $('strips');
   for (const [id, label] of CHANNELS) (id === 'game' || id === 'chat' ? $('pair-strips') : box).append(strip(id, label, false));
   box.append(el('div', 'sep'), strip('master', 'Master', true));
+  buildCompact();
   // a rotated range keeps its horizontal width, so the fader length follows the strip height by hand
   const fit = new ResizeObserver((entries) => entries.forEach(({ target: w }) => {
     const h = w.clientHeight;
@@ -2165,6 +2533,7 @@ async function init() {
   buildProfiles();
   for (const b of document.querySelectorAll('.tab')) {
     b.addEventListener('click', () => {
+      eqLeave();
       tab = b.dataset.tab;
       editFor = null;
       document.querySelectorAll('.tab').forEach((t) => { t.setAttribute('aria-selected', String(t === b)); t.tabIndex = t === b ? 0 : -1; });
@@ -2174,6 +2543,7 @@ async function init() {
   }
   // the settings are a page without a tab: the gear opens it, any tab leaves it
   $('settings-btn').addEventListener('click', async () => {
+    eqLeave();
     tab = 'settings';
     document.querySelectorAll('.tab').forEach((t) => t.setAttribute('aria-selected', 'false'));
     document.querySelectorAll('.page').forEach((p) => (p.hidden = p.id !== 'tab-settings'));
@@ -2201,7 +2571,8 @@ async function init() {
   paintApps();
   await refreshDevices();
   setInterval(tick, 50);
-  setInterval(() => document.hidden || refreshDevices(), 5000);
+  setInterval(() => (document.hidden && !Object.keys(cfg?.device_profiles || {}).length) || refreshDevices(), 5000);
+  painters.push(paintDevProfiles);
   setInterval(pollConfig, 1000);
   document.addEventListener('visibilitychange', pollConfig);
   pollMaster();
@@ -2277,6 +2648,7 @@ function buildSettings() {
   pick('colors', [['color', t('Bunt')], ['classic', 'Mixpilot']], () => cfg.colors, (v) => (cfg.colors = v));
   pick('look', [['mixpilot', 'Mixpilot'], ['alt', t('Alternativ')]], () => cfg.look, (v) => (cfg.look = v));
   bindSwitch('dark', () => cfg.dark === true, (v) => (cfg.dark = v));
+  pick('frame', [['theme', t('Designfarbe')], ['silver', t('Silber')], ['off', t('Aus')]], () => cfg.frame || 'theme', (v) => (cfg.frame = v));
   painters.push(() => applyLook(cfg));
   bindSwitch('bug-attach', () => cfg.bug_attach, (v) => (cfg.bug_attach = v));
   const lang = $('lang');

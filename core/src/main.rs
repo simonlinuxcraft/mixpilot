@@ -57,7 +57,7 @@ const RAISE_AFTER: u64 = 60_000 / TICK_MS;
 const QUIET_PEAK: f32 = 0.5;
 const CONNECT_FLAGS: StreamFlags = StreamFlags::AUTOCONNECT.union(StreamFlags::MAP_BUFFERS).union(StreamFlags::RT_PROCESS);
 /// Bumped whenever the app needs something new from the core; must match STATE_PROTO in the app.
-const STATE_PROTO: u32 = 9;
+const STATE_PROTO: u32 = 10;
 /// mix channels, see config::CHANNELS
 const N: usize = CHANNELS.len();
 
@@ -159,7 +159,11 @@ const LV_LIMIT: usize = 2 * N + 5;
 const LV_MIC_AGC: usize = 2 * N + 6;
 /// 1 - gain of the ducked channels, so the strongest ducking of a tick wins like a peak does
 const LV_DUCK: usize = 2 * N + 7;
-const LV_SPEC: usize = 2 * N + 8;
+const LV_MIC_NR: usize = 2 * N + 8;
+const LV_MIC_GATE: usize = 2 * N + 9;
+const LV_MIC_DEESS: usize = 2 * N + 10;
+const LV_MIC_THR: usize = 2 * N + 11;
+const LV_SPEC: usize = 2 * N + 12;
 const LV_LEN: usize = LV_SPEC + dsp::SPEC_BANDS;
 struct Levels([AtomicU32; LV_LEN]);
 
@@ -447,9 +451,11 @@ struct MicDsp {
     /// gain, noise mode, gate and AGC switch the AGC's noise floor was learned with
     agc_seen: (u32, u32, bool, bool, u32),
     noise_was: bool,
+    in_prev: f32,
     vad_held: u32,
     /// frames still muted after a new session: RNNoise's first output carries the last one's voice
     quiet: u32,
+    stats: [f32; 4],
 }
 
 impl MicDsp {
@@ -471,8 +477,10 @@ impl MicDsp {
             vad: Smooth::new(1.0, 60.0),
             agc_seen: (0, 0, false, false, 0),
             noise_was: false,
+            in_prev: 0.0,
             vad_held: 0,
             quiet: 0,
+            stats: [0.0; 4],
         }
     }
 
@@ -551,8 +559,13 @@ impl MicDsp {
                 *s = old + (new - old) * k;
             }
             self.noise_was = on;
+            let heard = input.min(self.in_prev);
+            self.in_prev = input;
             if !on {
                 vad = 1.0;
+            } else if heard > 1e-9 {
+                let left = self.frame_out.iter().map(|x| x * x).sum::<f32>() / FRAME as f32;
+                self.stats[0] = self.stats[0].max(1.0 - (left / heard).sqrt().min(1.0));
             }
             let speech = vad >= 0.5;
             // "strong" also ducks everything RNNoise does not classify as voice
@@ -571,6 +584,10 @@ impl MicDsp {
             }
             // the voice from what the gate let through, so typing it shut out never turns it up;
             // the noise floor from before the gate
+            if gate_on {
+                self.stats[1] = self.stats[1].max(self.gate.gain());
+                self.stats[3] = self.gate.threshold();
+            }
             if agc_on {
                 self.agc.frame(power / FRAME as f32, before / FRAME as f32, if speech || self.gain.value != target { 0.0 } else { input });
             }
@@ -585,6 +602,7 @@ impl MicDsp {
                 // last before the limiter: compression and presence boosts push S sounds forward
                 if d > 0 {
                     y = self.deess.run(y);
+                    self.stats[2] = self.stats[2].max(self.deess.reduction());
                 }
                 let (mut y, _) = self.limiter.run(y, y, true);
                 if self.quiet > 0 {
@@ -983,6 +1001,10 @@ fn levels_json(l: &[f32; LV_LEN], mic_on: bool) -> serde_json::Value {
     m.insert("duck_db".into(), serde_json::json!(db(1.0 - l[LV_DUCK])));
     // 0..1 over -60..0 dBFS, like the meters
     m.insert("spectrum".into(), serde_json::json!(l[LV_SPEC..].iter().map(|v| ((20.0 * v.max(1e-3).log10() + 60.0) / 60.0 * 100.0).round() / 100.0).collect::<Vec<_>>()));
+    m.insert("mic_nr_db".into(), serde_json::json!(db(1.0 - l[LV_MIC_NR])));
+    m.insert("mic_gate".into(), serde_json::json!(l[LV_MIC_GATE]));
+    m.insert("mic_gate_thr".into(), serde_json::json!(l[LV_MIC_THR]));
+    m.insert("mic_deess_db".into(), serde_json::json!(db(1.0 - l[LV_MIC_DEESS])));
     m.insert("mic_agc_db".into(), serde_json::json!(if mic_on && l[LV_MIC_AGC] > 0.0 { db(l[LV_MIC_AGC]) } else { 0.0 }));
     serde_json::Value::Object(m)
 }
@@ -1441,6 +1463,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             lv.raise(LV_MIC, peak);
             lv.raise(LV_MIC_IN, in_peak);
             lv.raise(LV_MIC_RAW, raw);
+            for (slot, v) in [LV_MIC_NR, LV_MIC_GATE, LV_MIC_DEESS, LV_MIC_THR].into_iter().zip(std::mem::take(&mut mic_dsp.stats)) {
+                lv.raise(slot, v);
+            }
             p.mic_peak.fetch_max(raw.to_bits(), Relaxed);
             if p.mic_agc.load(Relaxed) {
                 lv.raise(LV_MIC_AGC, mic_dsp.agc.level());

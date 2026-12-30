@@ -346,6 +346,10 @@ impl DeEsser {
         (self.threshold, self.floor) = (n.threshold, n.floor);
     }
 
+    pub fn reduction(&self) -> f32 {
+        1.0 - self.gain
+    }
+
     #[inline]
     pub fn run(&mut self, x: f32) -> f32 {
         // the band is the input minus its low part, so turning it down never shifts the phase of the rest
@@ -540,6 +544,14 @@ impl Gate {
             min_pos: 0,
             threshold: db_to_gain(-50.0),
         }
+    }
+
+    pub fn gain(&self) -> f32 {
+        self.gain
+    }
+
+    pub fn threshold(&self) -> f32 {
+        self.threshold
     }
 
     /// With RNNoise running, both must agree: its voice detection says speech (so typing and clicks

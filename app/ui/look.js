@@ -4,12 +4,14 @@ function applyLook(c) {
     put('look', c.look || 'mixpilot');
     put('colors', c.colors || 'classic');
     put('dark', c.dark ? 'on' : 'off');
+    put('frame', c.frame || 'theme');
   }
   const root = document.documentElement;
   const want = () => ({
     look: localStorage.getItem('look') || 'mixpilot',
     colors: localStorage.getItem('colors') || 'classic',
     dark: localStorage.getItem('dark') || 'off',
+    frame: localStorage.getItem('frame') || 'theme',
   });
   const set = () => {
     const w = want();
