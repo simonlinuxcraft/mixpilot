@@ -1493,6 +1493,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let devices: Rc<RefCell<HashMap<u32, Device>>> = Rc::new(RefCell::new(HashMap::new()));
     let defaults: Rc<RefCell<[String; 2]>> = Rc::new(RefCell::new(Default::default()));
     let (dv, dv2, df) = (devices.clone(), devices.clone(), defaults.clone());
+    let placed: Rc<RefCell<HashMap<u32, String>>> = Rc::new(RefCell::new(HashMap::new()));
+    let (pl, pl2) = (placed.clone(), placed.clone());
     let _reg_listener = registry
         .add_listener_local()
         .global(move |obj| {
@@ -1500,10 +1502,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             match obj.type_ {
                 ObjectType::Metadata if props.get("metadata.name") == Some("default") => match reg.bind::<Metadata, _>(obj) {
                     Ok(m) => {
-                        let df = df.clone();
+                        let (df, pl) = (df.clone(), pl.clone());
+                        pl.borrow_mut().clear();
                         let listener = m
                             .add_listener_local()
                             .property(move |subject, key, _, value| {
+                                match (key, value) {
+                                    (Some("target.object"), Some(v)) => drop(pl.borrow_mut().insert(subject, v.to_string())),
+                                    (Some("target.object") | None, _) => drop(pl.borrow_mut().remove(&subject)),
+                                    _ => {}
+                                }
                                 if subject != pw::core::PW_ID_CORE {
                                     return 0;
                                 }
@@ -1589,6 +1597,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             fd2.borrow_mut().remove(&id);
             dv2.borrow_mut().remove(&id);
             ap2.borrow_mut().remove(&id);
+            pl2.borrow_mut().remove(&id);
             let mut r = rt2.borrow_mut();
             r.targets.remove(&id);
             if r.md.as_ref().is_some_and(|(mid, ..)| *mid == id) {
@@ -1703,7 +1712,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 return false;
             }
             let have = r.targets.get(&id).cloned().unwrap_or_default();
-            if seen.get() == id && have == want {
+            let moved = placed.borrow_mut().remove(&id).is_some_and(|v| v != want);
+            if seen.get() == id && have == want && !moved {
                 return false;
             }
             let switch = seen.get() == id;
