@@ -39,7 +39,12 @@ assert.equal(sent[0].Wish, 'W'); assert.equal(sent[0].System, 'OS'); assert.equa
 assert.equal(sent[0].redirect, undefined);
 const post = (e, ip) => w.fetch(req('{"subject":"s","message":"m"}', { 'Content-Type': 'application/json', 'CF-Connecting-IP': ip }), e);
 const full = JSON.stringify({ count: 30, windowStart: Math.floor(Date.now() / 1000) });
-assert.equal((await post({ WEB3FORMS_KEY: 'k', RATE_LIMIT: { get: async (k) => (k === 'rl:all' ? full : null), put: async () => {} } }, '8.8.8.1')).status, 429);
+const capped = await post({ WEB3FORMS_KEY: 'k', RATE_LIMIT: { get: async (k) => (k === 'rl:all' ? full : null), put: async () => {} } }, '8.8.8.1');
+assert.equal(capped.status, 429); assert.equal((await capped.json()).message, 'rate-limited-all');
+const keys = [];
+const burst = { limit: async ({ key }) => { keys.push(key); return { success: true }; } };
+await post({ WEB3FORMS_KEY: 'k', BURST: burst }, '8.8.8.4'); await post({ WEB3FORMS_KEY: 'k', BURST: burst }, '8.8.8.5');
+assert.ok(keys[0] !== keys[1] && keys.every((k) => /^rl:[0-9a-f]{32}$/.test(k)));
 sent = [];
 assert.equal((await post({ WEB3FORMS_KEY: 'k', BURST: { limit: async () => ({ success: false }) } }, '8.8.8.2')).status, 429);
 assert.equal(sent.length, 0);

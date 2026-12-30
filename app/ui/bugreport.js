@@ -95,6 +95,7 @@ invoke('get_config').then((c) => {
 // the report proxy answers with short English codes
 const PROXY_REASONS = {
   'rate-limited': 'Schon 5 Berichte in der letzten Stunde, versuch es später noch mal',
+  'rate-limited-all': 'Heute sind schon zu viele Berichte eingegangen, versuch es morgen noch mal',
   'upstream rejected': 'Der Dienst für Fehlerberichte hat den Bericht nicht angenommen',
   'upstream error': 'Der Dienst für Fehlerberichte ist gerade nicht erreichbar',
   'server error': 'Der Dienst für Fehlerberichte ist gerade nicht erreichbar',

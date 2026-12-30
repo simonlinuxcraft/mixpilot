@@ -47,14 +47,15 @@ async function handle(request, env) {
 
   // counted only for reports that would reach Web3Forms
   const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
-  if (env.BURST && !(await env.BURST.limit({ key: 'all' }).catch(() => ({ success: true }))).success) {
+  const key = await ipKey(ip, env.WEB3FORMS_KEY);
+  if (env.BURST && !(await env.BURST.limit({ key }).catch(() => ({ success: true }))).success) {
     return jsonResponse({ success: false, message: 'rate-limited' }, 429);
   }
-  if (env.RATE_LIMIT && (
-    await rateLimited(env.RATE_LIMIT, await ipKey(ip, env.WEB3FORMS_KEY), RATE_LIMIT_PER_HOUR, 3600) ||
-    await rateLimited(env.RATE_LIMIT, 'rl:all', RATE_LIMIT_PER_DAY, 86400)
-  )) {
+  if (env.RATE_LIMIT && await rateLimited(env.RATE_LIMIT, key, RATE_LIMIT_PER_HOUR, 3600)) {
     return jsonResponse({ success: false, message: 'rate-limited' }, 429);
+  }
+  if (env.RATE_LIMIT && await rateLimited(env.RATE_LIMIT, 'rl:all', RATE_LIMIT_PER_DAY, 86400)) {
+    return jsonResponse({ success: false, message: 'rate-limited-all' }, 429);
   }
 
   const forwardBody = {
