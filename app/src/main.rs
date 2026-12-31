@@ -780,12 +780,7 @@ fn xdg_open(url: &str) {
 }
 
 const BUG_EMAIL: &str = "simonlinuxcraft@pm.me";
-/// The proxy that forwards reports (the Web3Forms key stays on the server). Every package format
-/// sends through it; MIXPILOT_BUG_URL at build time points a fork somewhere else.
-const BUG_PROXY: &str = match option_env!("MIXPILOT_BUG_URL") {
-    Some(url) => url,
-    None => "https://mixpilot-bugreport.mixpilot.workers.dev/submit",
-};
+const ISSUES_URL: &str = "https://github.com/simonlinuxcraft/mixpilot/issues";
 
 fn package() -> &'static str {
     if std::env::var_os("SNAP").is_some() {
@@ -939,7 +934,7 @@ fn mask_mac(text: &str) -> String {
 
 #[derive(Serialize)]
 struct BugInfo {
-    can_send: bool,
+    issues: &'static str,
     email: String,
     info: String,
     log: String,
@@ -948,7 +943,7 @@ struct BugInfo {
 // system_info asks pactl, which must never block the main thread (window and tray)
 #[tauri::command]
 async fn bug_info() -> Result<BugInfo, String> {
-    blocking(|| BugInfo { can_send: true, email: BUG_EMAIL.into(), info: redact_home(&system_info()), log: redact_home(&core_log_tail(60)) }).await
+    blocking(|| BugInfo { issues: ISSUES_URL, email: BUG_EMAIL.into(), info: redact_home(&system_info()), log: redact_home(&core_log_tail(60)) }).await
 }
 
 #[derive(serde::Deserialize)]
@@ -959,15 +954,13 @@ struct BugReport {
     errors: String,
     #[serde(default)]
     wish: String,
-    email: String,
     include_info: bool,
-    include_log: bool,
-    // the texts the preview showed, not a fresh read at send time
+    // the text the preview showed, not a fresh read at send time
     info: String,
-    log: String,
 }
 
-fn report_text(r: &BugReport) -> String {
+fn report_text(r: &BugReport, md: bool) -> String {
+    let part = |name: &str, text: &str| if md { format!("\n\n### {name}\n\n```\n{text}\n```") } else { format!("\n\n--- {name} ---\n{text}") };
     let kind = match r.kind.as_str() {
         "idea" => "Type: Idea\n\n",
         "fb" => "Type: Feedback\n\n",
@@ -975,69 +968,15 @@ fn report_text(r: &BugReport) -> String {
     };
     let mut t = format!("{kind}{}", r.description.trim());
     if !r.errors.trim().is_empty() {
-        t += &format!("\n\n--- Error messages ---\n{}", redact_home(r.errors.trim()));
+        t += &part("Error messages", &redact_home(r.errors.trim()));
     }
     if !r.wish.trim().is_empty() {
-        t += &format!("\n\n--- Wish ---\n{}", r.wish.trim());
+        t += &if md { format!("\n\n{}", r.wish.trim()) } else { part("Wish", r.wish.trim()) };
     }
     if r.include_info {
-        t += &format!("\n\n--- System ---\n{}", r.info.trim());
+        t += &part("System", r.info.trim());
     }
-    let email = format!("\n\nUser-Email: {}", if r.email.trim().is_empty() { "(not provided)" } else { r.email.trim() });
-    if r.include_log {
-        let head = "\n\n--- Core log (last 60 lines) ---\n";
-        // the proxy keeps 20000 UTF-16 units and would cut the end; the oldest log lines give way instead
-        let room = 20_000usize.saturating_sub([t.as_str(), head, &email].iter().map(|s| s.encode_utf16().count()).sum());
-        let mut log = r.log.as_str();
-        while log.encode_utf16().count() > room {
-            log = log.split_once('\n').map_or("", |(_, rest)| rest);
-        }
-        t += head;
-        t += log;
-    }
-    t + &email
-}
-
-/// Sends through the proxy with curl (present on every desktop, staged in the snap).
-#[tauri::command]
-async fn send_bug_report(report: BugReport) -> Result<(), String> {
-    blocking(move || post_bug_report(&report)).await?
-}
-
-fn post_bug_report(report: &BugReport) -> Result<(), String> {
-    if report.description.trim().len() < 5 && report.wish.trim().len() < 5 {
-        return Err("Bitte beschreib kurz, was passiert ist oder was du dir wünschst.".into());
-    }
-    let mut payload = serde_json::json!({
-        "subject": format!("Mixpilot Bug Report v{}", env!("CARGO_PKG_VERSION")),
-        "from_name": "Mixpilot App",
-        "message": report_text(report),
-        "botcheck": "",
-    });
-    if !report.email.trim().is_empty() {
-        payload["email"] = Value::String(report.email.trim().into());
-    }
-    let mut child = Command::new("curl")
-        .args(["-q", "-sS", "-m", "20", "-w", "\n%{http_code}", "-X", "POST", "-H", "Content-Type: application/json", "-H", "Accept: application/json", "--data-binary", "@-", BUG_PROXY])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("curl: {e}"))?;
-    if let Some(mut stdin) = child.stdin.take() {
-        // curl may quit before it reads (DNS failure): its own message below says more than "broken pipe"
-        let _ = stdin.write_all(payload.to_string().as_bytes());
-    }
-    let out = child.wait_with_output().map_err(|e| e.to_string())?;
-    let text = String::from_utf8_lossy(&out.stdout);
-    let (body, code) = text.rsplit_once('\n').unwrap_or((&text, ""));
-    let answer: Value = serde_json::from_str(body).unwrap_or(Value::Null);
-    if out.status.success() && answer.get("success").and_then(Value::as_bool) == Some(true) {
-        return Ok(());
-    }
-    // an error page from the proxy has no JSON message and curl itself succeeded
-    let curl = String::from_utf8_lossy(&out.stderr).trim().to_string();
-    Err(answer.get("message").and_then(Value::as_str).map(str::to_string).filter(|m| !m.is_empty()).unwrap_or(if curl.is_empty() { format!("HTTP {code}") } else { curl }))
+    t
 }
 
 fn url_encode(t: &str) -> String {
@@ -1057,13 +996,27 @@ fn url_encode_capped(t: &str, limit: usize) -> String {
     out
 }
 
-/// Fallback without a configured endpoint: the user's mail program with the report filled in.
+/// The private way: the user's mail program with the report filled in.
 #[tauri::command(async)]
 fn mail_bug_report(report: BugReport) {
-    // the log is left out here, it would not fit
-    let body = url_encode_capped(&report_text(&BugReport { include_log: false, ..report }), 8000);
+    let body = url_encode_capped(&report_text(&report, false), 8000);
     let url = format!("mailto:{BUG_EMAIL}?subject={}&body={body}", url_encode(&format!("Mixpilot Bug Report v{}", env!("CARGO_PKG_VERSION"))));
     xdg_open(&url);
+}
+
+fn issue_url(r: &BugReport) -> String {
+    let text = if r.description.trim().is_empty() { &r.wish } else { &r.description };
+    let title: String = text.trim().lines().next().unwrap_or_default().chars().take(80).collect();
+    let body = format!("Mixpilot {} ({})\n\n{}", env!("CARGO_PKG_VERSION"), package(), report_text(r, true));
+    // measured: over about 4300 bytes GitHub loses the form when the user has to sign in first
+    format!("{ISSUES_URL}/new?title={}&body={}", url_encode_capped(&title, 300), url_encode_capped(&body, 3600))
+}
+
+/// The public way: GitHub's new issue page in the browser, filled in. The user reads it there and
+/// sends it from their own account, Mixpilot sends nothing.
+#[tauri::command(async)]
+fn github_bug_report(report: BugReport) {
+    xdg_open(&issue_url(&report));
 }
 
 #[tauri::command]
@@ -1568,7 +1521,7 @@ fn main() {
             open_support,
             open_bug_report,
             bug_info,
-            send_bug_report,
+            github_bug_report,
             mail_bug_report,
             setup_check,
             app_info,
@@ -1692,22 +1645,14 @@ mod tests {
 
     #[test]
     fn report_sends_what_the_preview_showed() {
-        let r = BugReport {
-            kind: String::new(),
-            description: "it broke".into(),
-            errors: String::new(),
-            wish: "more presets".into(),
-            email: String::new(),
-            include_info: true,
-            include_log: false,
-            info: "OS: as shown".into(),
-            log: "core: as shown".into(),
-        };
-        let t = report_text(&r);
-        assert!(t.contains("OS: as shown") && !t.contains("core: as shown") && t.contains("--- Wish ---\nmore presets"));
-        let long = BugReport { include_log: true, email: "a@b.de".into(), log: (0..400).map(|i| format!("line {i} {}\n", "x".repeat(80))).collect(), ..r };
-        let t = report_text(&long);
-        assert!(t.encode_utf16().count() <= 20_000 && t.contains("line 399") && !t.contains("line 0 ") && t.ends_with("User-Email: a@b.de"));
+        let r = BugReport { kind: String::new(), description: "it broke ü\nsecond line".into(), errors: "E1".into(), wish: String::new(), include_info: true, info: "OS: as shown".into() };
+        assert!(report_text(&r, false).ends_with("--- Error messages ---\nE1\n\n--- System ---\nOS: as shown"));
+        let url = issue_url(&r);
+        assert!(url.starts_with("https://github.com/simonlinuxcraft/mixpilot/issues/new?title=it%20broke%20%C3%BC&body=Mixpilot%20"));
+        assert!(url.ends_with("%23%23%23%20System%0A%0A%60%60%60%0AOS%3A%20as%20shown%0A%60%60%60"));
+        let long = BugReport { kind: "idea".into(), description: String::new(), wish: "ü".repeat(9000), ..r };
+        let url = issue_url(&long);
+        assert!(url.len() < 4000 && url.len() > 3900 && url.contains("Type%3A%20Idea") && !url.ends_with("%C3"));
     }
 
     #[test]

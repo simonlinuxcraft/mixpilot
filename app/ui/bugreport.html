@@ -38,7 +38,7 @@
           <div class="chips" role="group" aria-labelledby="attach-label">
             <span class="lbl" id="attach-label">Mitschicken</span>
             <button type="button" id="info" aria-pressed="false" title="Version, Distribution, Kernel, Wayland oder X11, PipeWire, alle Ausgabe- und Eingabegeräte, Mikrofon-Einstellungen">Systeminfos</button>
-            <button type="button" id="log" aria-pressed="false" title="Die letzten 60 Zeilen des Audio-Kerns und der letzte Absturz. Enthält die Namen deiner Apps mit Uhrzeit.">Protokoll</button>
+            <button type="button" id="log" aria-pressed="false" title="Die letzten 60 Zeilen des Audio-Kerns und der letzte Absturz. Enthält die Namen deiner Apps mit Uhrzeit. Passt nicht in den Bericht und wird in die Zwischenablage kopiert.">Protokoll</button>
           </div>
           <button type="button" class="btn small" id="peek" aria-expanded="false">Ansehen</button>
           <pre id="preview" class="pop appear" hidden></pre>
@@ -49,35 +49,21 @@
         <div><span class="title small">Mixpilot gefällt dir?</span><p class="hint">Die App ist kostenlos. Eine Spende über Ko-fi ist freiwillig und schaltet nichts frei.</p></div>
         <button type="button" class="btn" id="support">Unterstützen</button>
       </section>
-      <div class="bug-mail">
-        <input type="email" id="email" class="text" aria-label="E-Mail für Rückfragen (optional)" placeholder="E-Mail für Rückfragen (optional)" autocomplete="email">
-        <div class="pop-anchor">
-          <p class="hint"><span>Geht nur an den Entwickler und wird nicht veröffentlicht.</span> <button type="button" class="linkbtn plain" id="way" aria-expanded="false" hidden>Wohin genau?</button></p>
-          <p class="pop hint appear" id="privacy" hidden>Der Bericht geht über einen Server des Entwicklers bei Cloudflare an den Formulardienst Web3Forms und von dort per E-Mail an den Entwickler. Deine IP-Adresse wird dabei nicht gespeichert, nur ein Prüfwert für eine Stunde gegen Spam. Er wird nicht veröffentlicht.</p>
-        </div>
-      </div>
+      <p class="hint">Auf GitHub ist der Bericht öffentlich und du brauchst ein Konto. Per E-Mail geht er nur an den Entwickler. Mixpilot selbst sendet nichts: Du siehst den Bericht im Browser oder Mailprogramm und schickst ihn dort ab.</p>
     </form>
 
     <section id="done" class="status appear" hidden>
       <svg width="56" height="56" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" pathLength="1"></circle><path d="M8 12l3 3 5-6" pathLength="1"></path></svg>
-      <h2 tabindex="-1">Danke, ist angekommen.</h2>
-      <p class="hint">Wenn du eine E-Mail angegeben hast, kann es eine Rückfrage geben.</p>
+      <h2 tabindex="-1">Fast fertig</h2>
+      <p class="hint" id="done-text"></p>
+      <p class="hint">Nichts aufgegangen? Dann hier entlang:</p>
+      <p class="mail-addr" id="done-addr"></p>
       <div class="actions">
+        <button class="btn" id="back">Zurück zum Text</button>
         <button class="btn" id="again">Noch etwas melden</button>
         <button class="btn primary" id="close-done">Schließen</button>
       </div>
       <button class="linkbtn support-link" id="support-done"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-9.6A4 4 0 0 1 12 8a4 4 0 0 1 7 2.4C19 15.6 12 20 12 20z"></path></svg>Mixpilot unterstützen</button>
-    </section>
-
-    <section id="fail" class="status appear" hidden>
-      <h2 id="fail-title" tabindex="-1">Senden hat nicht geklappt</h2>
-      <p class="hint" id="fail-text"></p>
-      <p class="mail-addr" id="mail-addr"></p>
-      <div class="actions">
-        <button class="btn" id="back">Zurück zum Text</button>
-        <button class="btn" id="mail">Per E-Mail senden</button>
-        <button class="btn primary" id="retry">Noch mal versuchen</button>
-      </div>
     </section>
   </main>
 
@@ -85,7 +71,8 @@
     <span class="hint" id="footer-note" aria-live="polite"></span>
     <span class="spacer"></span>
     <button class="btn" id="cancel">Abbrechen</button>
-    <button class="btn primary" id="send" disabled>Senden</button>
+    <button class="btn" id="mail" disabled>Per E-Mail senden</button>
+    <button class="btn primary" id="send" disabled>Auf GitHub melden</button>
   </footer>
 </div>
 <script src="i18n.js"></script>

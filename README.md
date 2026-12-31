@@ -107,7 +107,7 @@ The repository has two parts that ship together:
   writes meters and app lists to `$XDG_RUNTIME_DIR/mixpilot/state.json`.
 - `app/` Tauri 2 window and tray. Plain HTML/CSS/JS in `app/ui`, no npm.
 - `snap/` snapcraft packaging.
-- `worker/` Cloudflare worker that forwards bug reports, so the form key stays off the client.
+- `worker/` Cloudflare worker that 0.1.0 and older send bug reports through. Newer versions open GitHub or the mail program instead.
 
 Core:
 

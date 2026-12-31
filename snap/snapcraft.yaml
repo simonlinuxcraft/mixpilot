@@ -58,7 +58,6 @@ apps:
       - audio-playback
       - audio-record
       - pipewire
-      - network
       - unity7
     environment:
       PIPEWIRE_MODULE_DIR: $SNAP/usr/lib/$CRAFT_ARCH_TRIPLET_BUILD_FOR/pipewire-0.3
@@ -108,8 +107,6 @@ parts:
       cp -r src ui icons capabilities build.rs Cargo.toml Cargo.lock tauri.conf.json "$CRAFT_PART_SRC/"
     rust-features:
       - tauri/custom-protocol
-    build-environment:
-      - MIXPILOT_BUG_URL: https://mixpilot-bugreport.mixpilot.workers.dev/submit
     build-packages:
       - pkg-config
       - libayatana-appindicator3-dev
@@ -118,4 +115,3 @@ parts:
       - libayatana-appindicator3-1
       - pulseaudio-utils
       - procps
-      - curl

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Bug reports and ideas no longer go through a server. The window opens a filled-in issue on GitHub in your browser, or a mail to the developer in your mail program, and you send it from there. The log is copied to the clipboard because it does not fit into the link
+- The snap no longer asks for network access
+
 ## 0.1.0 - New interface, two looks
 
 - New interface with two looks: Mixpilot has keys and frames, Alternative is flat and calm. Colors can be set to Colorful so every channel gets its own, dark mode turns the dark blue black, and the window frame can follow the theme. All of it sits under the gear at the top right

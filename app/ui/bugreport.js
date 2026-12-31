@@ -1,9 +1,8 @@
 const { invoke } = window.__TAURI__.core;
 const $ = (id) => document.getElementById(id);
 const win = window.__TAURI__.window?.getCurrentWindow?.();
-let info = { can_send: false, email: '', info: '', log: '' };
+let info = { issues: '', email: '', info: '', log: '' };
 let kind = 'bug';
-let busy = false;
 const texts = { bug: '', idea: '', fb: '' };
 const KINDS = {
   bug: ['Was ist passiert?', 'Zum Beispiel: Nach dem Einstecken des Headsets ist der Chat-Kanal stumm, obwohl Discord läuft.'],
@@ -17,17 +16,13 @@ const report = () => ({
   description: kind === 'idea' ? '' : $('text').value,
   errors: kind === 'bug' ? $('errors').value : '',
   wish: kind === 'idea' ? $('text').value : '',
-  email: $('email').value,
   include_info: kind === 'bug' && flag('info'),
-  include_log: kind === 'bug' && flag('log'),
   info: info.info,
-  log: info.log,
 });
 
 function show(view) {
   $('form').hidden = view !== 'form';
   $('done').hidden = view !== 'done';
-  $('fail').hidden = view !== 'fail';
   $('footer').hidden = view !== 'form';
   // the clicked button is gone now, the heading takes the focus so the result is read out
   $(view).querySelector('h2')?.focus();
@@ -42,8 +37,8 @@ function paintPreview() {
 
 function sync() {
   const short = $('text').value.trim().length < 5;
-  $('send').disabled = short || busy;
-  $('footer-note').textContent = short ? t('Schreib ein paar Worte, dann lässt sich senden.') : info.can_send ? t('Strg + Enter sendet') : t('Öffnet dein Mailprogramm, Empfänger {0}', info.email);
+  $('send').disabled = $('mail').disabled = short;
+  $('footer-note').textContent = short ? t('Schreib ein paar Worte, dann lässt sich senden.') : '';
 }
 
 function pop(btn, box, open, labels) {
@@ -51,7 +46,7 @@ function pop(btn, box, open, labels) {
   $(btn).setAttribute('aria-expanded', String(open));
   $(btn).textContent = t(labels[+open]);
 }
-const POPS = [['peek', 'preview', ['Ansehen', 'Ausblenden']], ['way', 'privacy', ['Wohin genau?', 'Weniger']]];
+const POPS = [['peek', 'preview', ['Ansehen', 'Ausblenden']]];
 const closePops = () => POPS.forEach(([btn, box, labels]) => pop(btn, box, false, labels));
 for (const [btn, box, labels] of POPS) $(btn).addEventListener('click', () => pop(btn, box, $(box).hidden, labels));
 
@@ -92,15 +87,6 @@ invoke('get_config').then((c) => {
   for (const id of ['info', 'log']) $(id).setAttribute('aria-pressed', 'true');
   paintPreview();
 }, () => {});
-// the report proxy answers with short English codes
-const PROXY_REASONS = {
-  'rate-limited': 'Schon 5 Berichte in der letzten Stunde, versuch es später noch mal',
-  'rate-limited-all': 'Heute sind schon zu viele Berichte eingegangen, versuch es morgen noch mal',
-  'upstream rejected': 'Der Dienst für Fehlerberichte hat den Bericht nicht angenommen',
-  'upstream error': 'Der Dienst für Fehlerberichte ist gerade nicht erreichbar',
-  'server error': 'Der Dienst für Fehlerberichte ist gerade nicht erreichbar',
-};
-// Enter in the email field would submit the form and reload the window, losing what was typed
 $('form').addEventListener('submit', (e) => e.preventDefault());
 $('add-errors').addEventListener('click', () => {
   showErrors($('errors').hidden);
@@ -112,13 +98,10 @@ function prefillErrors(text) {
   $('errors').value = [$('errors').value.trim(), text].filter(Boolean).join('\n');
   $('add-errors').setAttribute('aria-expanded', 'true');
   setKind('bug');
-  // a report already sent or failed: back to the form, the new error is the next report
+  // a report already handed over: back to the form, the new error is the next report
   if ($('form').hidden) show('form');
 }
 $('text').addEventListener('input', sync);
-$('text').addEventListener('keydown', (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') send();
-});
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') closePops();
 });
@@ -140,48 +123,28 @@ $('again').addEventListener('click', () => {
   show('form');
   $('text').focus();
 });
-const mail = () => invoke('mail_bug_report', { report: report() }).catch((e) => {
-  $('fail-text').textContent = String(e);
-  $('mail-addr').textContent = info.email;
-  show('fail');
-});
-$('mail').addEventListener('click', mail);
-
-async function send() {
-  if ($('send').disabled) return;
-  // without an endpoint built in, the mail program is the way
-  if (!info.can_send) {
-    mail();
-    return;
-  }
-  busy = true;
-  sync();
-  $('send').classList.add('busy');
-  $('send').textContent = t('Wird gesendet …');
-  try {
-    await invoke('send_bug_report', { report: report() });
+const WAYS = {
+  send: ['github_bug_report', 'Der Bericht steht jetzt in deinem Browser. Prüf ihn dort und schick ihn ab.', 'issues'],
+  mail: ['mail_bug_report', 'Der Bericht steht jetzt in deinem Mailprogramm. Prüf ihn dort und schick ihn ab.', 'email'],
+};
+for (const [id, [cmd, text, addr]] of Object.entries(WAYS)) {
+  $(id).addEventListener('click', async () => {
+    // the log does not fit into a link, the user pastes it
+    const log = kind === 'bug' && flag('log') && info.log;
+    const copied = log && await navigator.clipboard.writeText(log).then(() => true, () => false);
+    await invoke(cmd, { report: report() }).catch(console.error);
+    const note = !log ? '' : copied ? 'Das Protokoll liegt in der Zwischenablage, füg es dort mit Strg + V ein.' : 'Das Protokoll ließ sich nicht kopieren. Geh zurück und kopier es unter „Ansehen“.';
+    $('done-text').textContent = [t(text), t(note)].filter(Boolean).join(' ');
+    $('done-addr').textContent = info[addr];
     show('done');
-  } catch (e) {
-    $('fail-text').textContent = t('Grund: {0}. Du kannst den Bericht stattdessen per E-Mail schicken, er ist schon ausgefüllt.', t(Object.hasOwn(PROXY_REASONS, e) ? PROXY_REASONS[e] : String(e)).replace(/\.$/, ''));
-    $('mail-addr').textContent = info.email;
-    show('fail');
-  } finally {
-    busy = false;
-    $('send').classList.remove('busy');
-    $('send').textContent = info.can_send ? t('Senden') : t('Per E-Mail senden');
-    sync();
-  }
+  });
 }
-$('send').addEventListener('click', send);
-$('retry').addEventListener('click', () => { show('form'); send(); });
 
 (async () => {
   translatePage();
   setKind('bug');
   prefillErrors(window.BUG_ERRORS);
   info = await invoke('bug_info').catch(() => info);
-  $('send').textContent = info.can_send ? t('Senden') : t('Per E-Mail senden');
-  $('way').hidden = !info.can_send;
   paintPreview();
   sync();
   show('form');
