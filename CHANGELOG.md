@@ -1,7 +1,23 @@
 # Changelog
 
-## Unreleased
+## 0.1.0 - New interface, two looks
 
+- New interface with two looks: Mixpilot has keys and frames, Alternative is flat and calm. Colors can be set to Colorful so every channel gets its own, dark mode turns the dark blue black, and the window frame can follow the theme. All of it sits under the gear at the top right
+- Compact view: only the faders, in a small window for a second screen or a corner of the desktop. It opens at the bottom right of the mixer
+- The faders carry a dB scale, and preset names are shown in full
+- Sound tab: listen to the curve from before the edit, undo and redo, and see where a preset is in use
+- The signal path in the Mikrofon tab shows live what each stage does to the voice
+- A profile can be tied to an output device and is applied when that device takes over, for now while the window is open
+- The history in the Automatik tab names the kind of each entry and can undo it
+- The what's new dialog shows cards with pictures
+- The feedback window has a new layout and takes ideas as well as bug reports
+- Bug reports mask MAC addresses, the user name, USB serial numbers and the host names of network sinks. `core.log` is readable by its owner only
+- The report proxy limits reports per address, has a daily cap with its own message, and refuses large bodies
+- An output or input moved to another device from outside (pavucontrol) is taken back, so the device shown in Mixpilot is the one that plays, also after a WirePlumber restart
+- The app no longer freezes when the mute key is pressed while the window saves, and it keeps restarting a lost audio core when it was started from a terminal that has been closed since
+- The audio core is no longer replaced as hung when the runtime folder is full
+- A profile from an imported file takes over only values of the right type
+- Updated dependencies (serde_json, tauri, tao, url and others), checked with cargo audit on every push
 - Diagnostics switch in the Mikrofon tab: shows the device, its system input level, the peak it delivers, the learned noise floor, what auto level adds and how far it may go, and what the clipping guard did
 - A crash of the audio core leaves a crash file (`crash.log` next to `core.log`) that goes into a bug report with the log, and the event list says that the core was started again
 - An input level changed elsewhere reaches Mixpilot at once and with the window closed, without asking the system every second
