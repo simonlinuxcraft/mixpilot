@@ -1994,6 +1994,22 @@ async function runChecks() {
 // Shown once after an update. `version` stays null until the release that ships it sets it.
 const NEWS = [
   {
+    version: '0.1.1',
+    title: 'Fehler melden ohne Umweg',
+    items: [
+      {
+        art: 'error',
+        title: 'Du schickst den Bericht selbst ab',
+        points: [
+          '„Auf GitHub melden“ öffnet den fertigen Bericht in deinem Browser, dort ist er öffentlich',
+          '„Per E-Mail senden“ öffnet ihn in deinem Mailprogramm, so geht er nur an den Entwickler',
+          'Mixpilot sendet dabei nichts mehr selbst, und der Snap braucht keinen Netzzugriff mehr',
+          'Das Protokoll landet in der Zwischenablage, weil es nicht in den Bericht passt',
+        ],
+      },
+    ],
+  },
+  {
     version: '0.1.0',
     title: 'Neue Oberfläche, zwei Looks',
     items: [

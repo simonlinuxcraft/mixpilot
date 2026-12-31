@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 - Reports without a server
 
 - Bug reports and ideas no longer go through a server. The window opens a filled-in issue on GitHub in your browser, or a mail to the developer in your mail program, and you send it from there. The log is copied to the clipboard because it does not fit into the link
 - The snap no longer asks for network access
